@@ -1,0 +1,182 @@
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::{to_bytes, Body};
+use axum::http::{Request, StatusCode};
+use axum::Router;
+use rbp_server::runner::RunnerConfig;
+use rbp_server::server::{router, Server, Settings};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+fn open(folder: &Path) -> Arc<Server> {
+    Server::open(Settings {
+        runner: RunnerConfig {
+            batchrvt: env!("CARGO_BIN_EXE_fake-batchrvt").into(),
+            wrapper_script: concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/task_wrapper.py").into(),
+            revit_arguments: None,
+        },
+        data_folder: folder.join("data"),
+        script_roots: vec![folder.join("scripts")],
+        allow_commands: false,
+        token: "secret".into(),
+    })
+    .unwrap()
+}
+
+fn setup() -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join("scripts")).unwrap();
+    std::fs::write(folder.path().join("scripts/audit.py"), "").unwrap();
+    std::fs::write(folder.path().join("outside.py"), "").unwrap();
+    folder
+}
+
+fn task(folder: &Path, behaviour: &str, script: &str) -> Value {
+    let model = folder.join(format!("{behaviour}.rvt"));
+    std::fs::write(&model, behaviour).unwrap();
+    json!({"name": behaviour, "files": {"list": [model]}, "scripts": [folder.join(script)]})
+}
+
+async fn call(app: &Router, method: &str, url: &str, body: Option<&Value>) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(url)
+        .header("authorization", "Bearer secret");
+    if body.is_some() {
+        request = request.header("content-type", "application/json");
+    }
+    let body = body.map_or(Body::empty(), |b| Body::from(b.to_string()));
+    let response = app
+        .clone()
+        .oneshot(request.body(body).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn wait_for(app: &Router, id: &str, done: impl Fn(&Value) -> bool) -> Value {
+    for _ in 0..200 {
+        let (_, run) = call(app, "GET", &format!("/api/runs/{id}"), None).await;
+        if done(&run) {
+            return run;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("run {id} did not get there");
+}
+
+#[tokio::test]
+async fn api_needs_the_token_and_the_page_does_not() {
+    let folder = setup();
+    let app = router(open(folder.path()));
+    let get = |url: &str| Request::builder().uri(url).body(Body::empty()).unwrap();
+    let status = app.clone().oneshot(get("/api/status")).await.unwrap();
+    assert_eq!(status.status(), StatusCode::UNAUTHORIZED);
+    let page = app.clone().oneshot(get("/")).await.unwrap();
+    assert_eq!(page.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn refuses_unapproved_scripts_and_commands() {
+    let folder = setup();
+    let app = router(open(folder.path()));
+    for script in ["outside.py", "scripts/../outside.py"] {
+        let task = task(folder.path(), "ok", script);
+        let (status, _) = call(&app, "POST", "/api/tasks", Some(&task)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{script}");
+    }
+    let mut command = task(folder.path(), "ok", "scripts/audit.py");
+    command["files"] = json!({"command": {"program": "whoami"}});
+    let (status, _) = call(&app, "POST", "/api/tasks", Some(&command)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn shows_the_file_script_and_progress_while_running() {
+    let folder = setup();
+    let server = open(folder.path());
+    let app = router(server.clone());
+    tokio::spawn(server.clone().work());
+    let task = task(folder.path(), "progress", "scripts/audit.py");
+    let (status, created) = call(&app, "POST", "/api/tasks", Some(&task)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = created["id"].as_str().unwrap();
+
+    let running = wait_for(&app, id, |run| {
+        run["files"][0]["activity"]["progress"]["current"].is_u64()
+    })
+    .await;
+    let activity = &running["files"][0]["activity"];
+    assert_eq!(activity["script"]["name"], "audit.py");
+    assert_eq!(activity["progress"]["label"], "Checking walls");
+    assert_eq!(activity["progress"]["total"], 5);
+    let (_, status) = call(&app, "GET", "/api/status", None).await;
+    assert_eq!(status["current"]["id"], id);
+
+    let finished = wait_for(&app, id, |run| run["state"] == "succeeded").await;
+    assert!(finished["files"][0]["activity"].is_null());
+
+    let url = format!("/api/runs/{id}/files/0/console");
+    let (_, console) = call(&app, "GET", &url, None).await;
+    assert!(console["text"]
+        .as_str()
+        .unwrap()
+        .contains("Checking walls: 5 of 5"));
+    let next = console["next"].as_u64().unwrap();
+    let (_, more) = call(&app, "GET", &format!("{url}?from={next}"), None).await;
+    assert_eq!(more["text"], "");
+    let missing = format!("/api/runs/{id}/files/9/console");
+    assert_eq!(
+        call(&app, "GET", &missing, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn queue_cancel_and_restart() {
+    let folder = setup();
+    let server = open(folder.path());
+    let app = router(server.clone());
+    let submit = |behaviour: &str| task(folder.path(), behaviour, "scripts/audit.py");
+    let mut ids = Vec::new();
+    for behaviour in ["hang", "ok", "never_start"] {
+        let (_, created) = call(&app, "POST", "/api/tasks", Some(&submit(behaviour))).await;
+        ids.push(created["id"].as_str().unwrap().to_string());
+    }
+    let cancel = format!("/api/runs/{}/cancel", ids[2]);
+    assert_eq!(
+        call(&app, "POST", &cancel, None).await.0,
+        StatusCode::ACCEPTED
+    );
+    assert_eq!(
+        call(&app, "POST", &cancel, None).await.0,
+        StatusCode::CONFLICT
+    );
+
+    // Stop the server while the first run is in progress.
+    let worker = tokio::spawn(server.clone().work());
+    wait_for(&app, &ids[0], |run| run["files"][0]["state"] == "running").await;
+    server.shut_down();
+    worker.await.unwrap();
+
+    let server = open(folder.path());
+    let app = router(server.clone());
+    let state = |run: Value| run["state"].as_str().unwrap().to_string();
+    let mut states = Vec::new();
+    for id in &ids {
+        states.push(state(
+            call(&app, "GET", &format!("/api/runs/{id}"), None).await.1,
+        ));
+    }
+    assert_eq!(states, ["interrupted", "queued", "cancelled"]);
+
+    tokio::spawn(server.clone().work());
+    wait_for(&app, &ids[1], |run| run["state"] == "succeeded").await;
+}

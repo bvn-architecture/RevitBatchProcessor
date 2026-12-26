@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RBP task server</title>
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent);
+          --soft: color-mix(in srgb, currentColor 65%, transparent);
+          --good: #2e8b57; --bad: #c8453c; --busy: #3b7dd8; }
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 56rem; margin: 0 auto; padding: 1.5rem; }
+  h1 { font-size: 1.3rem; } h2 { font-size: 1rem; margin-top: 2rem; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+  .row { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+  .soft { color: var(--soft); } .path { overflow-wrap: anywhere; }
+  progress { width: 100%; height: .8rem; accent-color: var(--busy); }
+  ul { list-style: none; padding: 0; margin: .5rem 0 0; }
+  li { border-top: 1px solid var(--line); padding: .35rem 0; }
+  summary { cursor: pointer; }
+  .succeeded { color: var(--good); }
+  .failed, .aborted, .error, .timed_out, .script_error, .revit_crashed, .not_started,
+  .missing_file, .interrupted { color: var(--bad); }
+  .running { color: var(--busy); }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; margin: .25rem 0; }
+  button { font: inherit; }
+  #console-text { max-height: 24rem; overflow: auto; }
+  #problem { color: var(--bad); }
+</style>
+</head>
+<body>
+<h1>Revit batch tasks</h1>
+<p id="problem" role="alert"></p>
+<h2>Now running</h2>
+<div class="card" id="current">Loading…</div>
+<section id="console" hidden>
+  <div class="row"><h2 id="console-title"></h2><button id="console-close">Hide console</button></div>
+  <pre id="console-text" class="card" tabindex="0"></pre>
+</section>
+<h2>Queued</h2>
+<ul id="queued"></ul>
+<h2>Recent</h2>
+<ul id="recent"></ul>
+<script>
+"use strict";
+if (location.hash.length > 1) {
+  sessionStorage.setItem("token", location.hash.slice(1));
+  history.replaceState(null, "", location.pathname);
+}
+const token = sessionStorage.getItem("token");
+const open = new Set();  // runs whose details are expanded
+
+// Text is only ever set through textContent: file names and script output are not trusted.
+function el(tag, attributes, ...children) {
+  const node = document.createElement(tag);
+  Object.assign(node, attributes);
+  node.append(...children.filter(c => c !== null));
+  return node;
+}
+const words = state => state.replaceAll("_", " ");
+const fileName = path => path.split(/[\\/]/).pop();
+const stateText = state => el("span", { className: state }, words(state));
+const bar = (value, max) => el("progress", { value, max: Math.max(max, 1) });
+
+function elapsed(since) {
+  const s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  const two = n => String(n).padStart(2, "0");
+  return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+}
+
+async function cancelRun(run) {
+  if (!confirm(`Cancel "${run.task}"?`)) return;
+  await fetch(`/api/runs/${run.id}/cancel`,
+              { method: "POST", headers: { Authorization: "Bearer " + token } });
+  refresh();
+}
+const cancelButton = run => el("button", { onclick: () => cancelRun(run) }, "Cancel");
+
+let watching = null;  // the console being shown: { id, index, next, finished }
+const CONSOLE_LIMIT = 400000;  // characters kept in the page
+
+function consoleButton(run, file) {
+  if (!file.log_folder) return null;
+  return el("button", { onclick: () => showConsole(run, file) }, "Show console");
+}
+function showConsole(run, file) {
+  watching = { id: run.id, index: run.files.indexOf(file), next: null };
+  document.getElementById("console-title").textContent = "Console: " + fileName(file.path);
+  document.getElementById("console-text").textContent = "";
+  document.getElementById("console").hidden = false;
+  document.getElementById("console").scrollIntoView({ block: "nearest" });
+  readConsole();
+}
+document.getElementById("console-close").onclick = () => {
+  watching = null;
+  document.getElementById("console").hidden = true;
+};
+
+let reading = false;
+async function readConsole() {
+  if (!watching || reading) return;
+  reading = true;
+  const target = watching;
+  try {
+    const query = target.next === null ? "" : "?from=" + target.next;
+    const response = await fetch(`/api/runs/${target.id}/files/${target.index}/console${query}`,
+                                 { headers: { Authorization: "Bearer " + token } });
+    if (response.ok) {
+      const chunk = await response.json();
+      if (watching === target) {
+        target.next = chunk.next;
+        const box = document.getElementById("console-text");
+        // Keep following the end, unless the reader has scrolled up.
+        const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        if (chunk.text) box.textContent = (box.textContent + chunk.text).slice(-CONSOLE_LIMIT);
+        if (atEnd) box.scrollTop = box.scrollHeight;
+      }
+    }
+  } catch (error) {
+    // The status request reports that the server cannot be reached.
+  } finally {
+    reading = false;
+  }
+}
+
+function currentView(run) {
+  if (!run) return [el("span", { className: "soft" }, "Nothing is running.")];
+  const done = run.files.filter(f => !["pending", "running"].includes(f.state)).length;
+  const failed = run.files.filter(f => !["pending", "running", "succeeded"].includes(f.state)).length;
+  const file = run.files.find(f => f.state === "running");
+  const view = [
+    el("div", { className: "row" }, el("strong", {}, run.task), cancelButton(run)),
+    el("div", { className: "soft" }, run.files.length
+      ? `${done} of ${run.files.length} files finished` + (failed ? `, ${failed} not successful` : "")
+      : "Finding files…"),
+    bar(done, run.files.length),
+  ];
+  if (!file) return view;
+
+  const activity = file.activity || {};
+  const script = activity.script;
+  const progress = activity.progress;
+  view.push(
+    el("p", { className: "path" }, el("strong", {}, fileName(file.path)),
+       el("div", { className: "soft" }, file.path)),
+    el("div", { className: "row" },
+       el("span", {}, script ? `Script ${script.number} of ${script.count}: ${script.name}`
+                             : "Starting Revit and opening the model…"),
+       el("span", { className: "soft" },
+          (file.attempts > 1 ? `attempt ${file.attempts}, ` : "") + elapsed(file.started_ms))));
+  if (progress) {
+    view.push(
+      el("div", { className: "row" }, el("span", {}, progress.label || "Progress"),
+         el("span", { className: "soft" }, `${progress.current} of ${progress.total}`)),
+      bar(progress.current, progress.total));
+  }
+  view.push(consoleButton(run, file) || "");
+  return view;
+}
+
+function fileRow(run, file) {
+  return el("li", {},
+    el("div", { className: "row" },
+       el("span", { className: "path" }, file.path), stateText(file.state)),
+    file.message ? el("pre", {}, file.message) : null,
+    file.log_folder && file.state !== "succeeded"
+      ? el("div", { className: "soft path" }, "Logs: " + file.log_folder) : null,
+    consoleButton(run, file));
+}
+
+function recentRow(run) {
+  const details = el("details", { open: open.has(run.id) },
+    el("summary", {}, run.task + " — ", stateText(run.state),
+       el("span", { className: "soft" }, ` ${new Date(Number(run.id)).toLocaleString()}`)),
+    run.message ? el("pre", {}, run.message) : null,
+    el("ul", {}, ...run.files.map(file => fileRow(run, file))));
+  details.ontoggle = () => details.open ? open.add(run.id) : open.delete(run.id);
+  return el("li", {}, details);
+}
+
+const shown = {};
+// Lists are only redrawn when they change, so reading and clicking are not interrupted.
+function fill(id, data, build) {
+  const key = JSON.stringify(data);
+  if (shown[id] === key) return;
+  shown[id] = key;
+  document.getElementById(id).replaceChildren(...build(data));
+}
+const none = text => [el("li", { className: "soft" }, text)];
+
+async function refresh() {
+  const problem = document.getElementById("problem");
+  if (!token) {
+    problem.textContent = "No access token. Open the address the server printed when it started.";
+    return;
+  }
+  try {
+    const response = await fetch("/api/status", { headers: { Authorization: "Bearer " + token } });
+    if (response.status === 401) throw new Error("The access token was not accepted.");
+    if (!response.ok) throw new Error("The server answered " + response.status);
+    const status = await response.json();
+    problem.textContent = "";
+    // Always redrawn, so the elapsed time moves.
+    document.getElementById("current").replaceChildren(...currentView(status.current));
+    fill("queued", status.queued, runs => runs.length
+      ? runs.map(r => el("li", { className: "row" }, el("span", {}, r.task), cancelButton(r)))
+      : none("The queue is empty."));
+    fill("recent", status.recent, runs => runs.length ? runs.map(recentRow) : none("No runs yet."));
+  } catch (error) {
+    problem.textContent = "Cannot reach the server. " + error.message;
+  }
+}
+
+async function poll() {
+  await refresh();
+  await readConsole();
+  setTimeout(poll, 1000);
+}
+poll();
+</script>
+</body>
+</html>

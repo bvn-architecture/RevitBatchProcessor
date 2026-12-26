@@ -1,0 +1,450 @@
+//! Carries out one task.
+//!
+//! Each file gets its own `BatchRvt.exe` process, so a crash or hang only affects that file.
+//! `BatchRvt.exe` exits normally even when a script fails, so the outcome is taken from the
+//! events the wrapper script writes, never from the exit code.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, Result};
+use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+use crate::progress::Tail;
+use crate::provider;
+use crate::report::{Activity, FileReport, FileState, Report, RunState, ScriptPosition};
+use crate::task::{OpenMode, Task, Then};
+
+const POLL_INTERVAL: Duration = Duration::from_millis(200);
+
+/// Read by `revit_process.py` and passed on to `Revit.exe`.
+pub const REVIT_ARGUMENTS_VARIABLE: &str = "BATCHRVT__REVIT_ARGUMENTS";
+
+#[derive(Debug, Clone)]
+pub struct RunnerConfig {
+    pub batchrvt: PathBuf,
+    /// `server/scripts/task_wrapper.py`.
+    pub wrapper_script: PathBuf,
+    /// Extra command line for Revit, e.g. `/viewer`.
+    pub revit_arguments: Option<String>,
+}
+
+/// A line written by the wrapper script.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+enum Event {
+    Started,
+    Script {
+        name: String,
+        number: u32,
+        count: u32,
+    },
+    Finished {
+        status: Status,
+        #[serde(default)]
+        message: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Status {
+    Ok,
+    Error,
+}
+
+struct Attempt {
+    state: FileState,
+    message: Option<String>,
+}
+
+impl Attempt {
+    fn new(state: FileState, message: impl Into<Option<String>>) -> Self {
+        Self {
+            state,
+            message: message.into(),
+        }
+    }
+}
+
+/// Runs a task to the end, keeping `report.json` in `run_folder` up to date.
+///
+/// `run_folder` must be new or empty, so events from an earlier run are never read.
+pub async fn run(
+    config: &RunnerConfig,
+    task: &Task,
+    run_folder: &Path,
+    cancel: &CancellationToken,
+) -> Result<Report> {
+    run_observed(config, task, run_folder, cancel, &|_| {}).await
+}
+
+/// As [`run`], calling `on_change` whenever the report changes.
+pub async fn run_observed(
+    config: &RunnerConfig,
+    task: &Task,
+    run_folder: &Path,
+    cancel: &CancellationToken,
+    on_change: &(dyn Fn(&Report) + Send + Sync),
+) -> Result<Report> {
+    let run_folder = std::path::absolute(run_folder)?;
+    std::fs::create_dir_all(&run_folder)?;
+    anyhow::ensure!(
+        std::fs::read_dir(&run_folder)?.next().is_none(),
+        "run folder is not empty: {}",
+        run_folder.display()
+    );
+    std::fs::write(
+        run_folder.join("task.json"),
+        serde_json::to_vec_pretty(task)?,
+    )?;
+
+    let deadline = task
+        .timeouts
+        .task_s
+        .map(|s| Instant::now() + Duration::from_secs(s));
+    let mut report = Report {
+        task: task.name.clone(),
+        state: RunState::Running,
+        message: None,
+        files: Vec::new(),
+    };
+    publish(&report, &run_folder, on_change);
+
+    let resolved = tokio::select! {
+        files = provider::resolve(&task.files, &run_folder) => files,
+        _ = cancel.cancelled() => return finish(report, RunState::Cancelled, &run_folder, on_change),
+        _ = sleep_until(deadline) => return finish(report, RunState::TimedOut, &run_folder, on_change),
+    };
+    match resolved {
+        Ok(files) => report.files = files.into_iter().map(FileReport::pending).collect(),
+        Err(error) => {
+            report.message = Some(format!("{error:#}"));
+            return finish(report, RunState::Error, &run_folder, on_change);
+        }
+    }
+    publish(&report, &run_folder, on_change);
+
+    let mut stopped = None;
+    for index in 0..report.files.len() {
+        if cancel.is_cancelled() {
+            stopped = Some(RunState::Cancelled);
+        } else if deadline.is_some_and(|d| Instant::now() >= d) {
+            stopped = Some(RunState::TimedOut);
+        }
+        if stopped.is_some() {
+            break;
+        }
+
+        let path = report.files[index].path.clone();
+        if !path.is_file() {
+            report.files[index].state = FileState::MissingFile;
+        } else {
+            for attempt in 1..=task.on_failure.retries.saturating_add(1) {
+                let folder = run_folder
+                    .join(format!("file-{:04}", index + 1))
+                    .join(format!("attempt-{attempt}"));
+                let file = &mut report.files[index];
+                file.state = FileState::Running;
+                file.attempts = attempt;
+                file.log_folder = Some(folder.clone());
+                file.started_ms = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .ok()
+                    .map(|d| d.as_millis() as u64);
+                file.message = None;
+                file.activity = Some(Activity::default());
+                publish(&report, &run_folder, on_change);
+
+                // A fault in one file must not leave the report saying "running" for ever.
+                let mut on_activity = |activity: &Activity| {
+                    report.files[index].activity = Some(activity.clone());
+                    publish(&report, &run_folder, on_change);
+                };
+                let outcome = run_file(
+                    config,
+                    task,
+                    &path,
+                    &folder,
+                    deadline,
+                    cancel,
+                    &mut on_activity,
+                )
+                .await
+                .unwrap_or_else(|e| Attempt::new(FileState::NotStarted, format!("{e:#}")));
+                report.files[index].state = outcome.state;
+                report.files[index].message = outcome.message;
+                report.files[index].activity = None;
+
+                let out_of_time = deadline.is_some_and(|d| Instant::now() >= d);
+                if outcome.state == FileState::Succeeded || cancel.is_cancelled() || out_of_time {
+                    break;
+                }
+            }
+        }
+        publish(&report, &run_folder, on_change);
+
+        let failed = report.files[index].state != FileState::Succeeded;
+        if failed && task.on_failure.then == Then::AbortTask && !cancel.is_cancelled() {
+            stopped = Some(RunState::Aborted);
+            break;
+        }
+    }
+
+    for file in &mut report.files {
+        if file.state == FileState::Pending {
+            file.state = FileState::Skipped;
+        }
+    }
+    let state = if cancel.is_cancelled() {
+        RunState::Cancelled
+    } else if report.files.iter().all(|f| f.state == FileState::Succeeded) {
+        RunState::Succeeded
+    } else if deadline.is_some_and(|d| Instant::now() >= d) {
+        RunState::TimedOut
+    } else {
+        stopped.unwrap_or(RunState::Failed)
+    };
+    finish(report, state, &run_folder, on_change)
+}
+
+fn finish(
+    mut report: Report,
+    state: RunState,
+    run_folder: &Path,
+    on_change: &(dyn Fn(&Report) + Send + Sync),
+) -> Result<Report> {
+    report.state = state;
+    report.save(run_folder)?;
+    on_change(&report);
+    Ok(report)
+}
+
+/// Saving progress is best effort: Windows can refuse to replace a file which is being read.
+/// The final save in [`finish`] is not.
+fn publish(report: &Report, run_folder: &Path, on_change: &(dyn Fn(&Report) + Send + Sync)) {
+    let _ = report.save(run_folder);
+    on_change(report);
+}
+
+async fn sleep_until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn run_file(
+    config: &RunnerConfig,
+    task: &Task,
+    model: &Path,
+    folder: &Path,
+    deadline: Option<Instant>,
+    cancel: &CancellationToken,
+    on_activity: &mut (dyn FnMut(&Activity) + Send),
+) -> Result<Attempt> {
+    let log_folder = folder.join("logs");
+    std::fs::create_dir_all(&log_folder)?;
+    let file_list = folder.join("files.txt");
+    let job_file = folder.join("job.json");
+    let events_file = folder.join("events.jsonl");
+    std::fs::write(&file_list, format!("{}\n", model.display()))?;
+    std::fs::write(
+        &job_file,
+        serde_json::to_vec_pretty(&json!({
+            "events_path": events_file,
+            "scripts": task.scripts,
+        }))?,
+    )?;
+
+    let stdout = std::fs::File::create(folder.join("stdout.log"))?;
+    let stderr = std::fs::File::create(folder.join("stderr.log"))?;
+    let mut command = CommandWrap::with_new(&config.batchrvt, |c| {
+        c.arg("--file_list")
+            .arg(&file_list)
+            .arg("--task_script")
+            .arg(&config.wrapper_script)
+            .arg("--task_data")
+            .arg(&job_file)
+            .arg("--log_folder")
+            .arg(&log_folder)
+            .arg("--worksets")
+            .arg(task.open.worksets.as_option())
+            .arg(match task.open.mode {
+                OpenMode::Detach => "--detach",
+                OpenMode::CreateNewLocal => "--create_new_local",
+            })
+            .stdin(Stdio::null())
+            .stdout(stdout)
+            .stderr(stderr);
+        if task.open.audit {
+            c.arg("--audit");
+        }
+        if let Some(version) = task.revit_version {
+            c.arg("--revit_version").arg(version.to_string());
+        }
+        match &config.revit_arguments {
+            Some(arguments) => c.env(REVIT_ARGUMENTS_VARIABLE, arguments),
+            None => c.env_remove(REVIT_ARGUMENTS_VARIABLE),
+        };
+    });
+    // Revit is a child of BatchRvt.exe, so both must be killed together.
+    command.wrap(KillOnDrop);
+    #[cfg(windows)]
+    command.wrap(process_wrap::tokio::JobObject);
+    #[cfg(unix)]
+    command.wrap(process_wrap::tokio::ProcessGroup::leader());
+
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("cannot start {}", config.batchrvt.display()))?;
+    let files = Watched {
+        events: events_file,
+        console: Tail::new(folder.join("stdout.log")),
+    };
+    monitor(&mut *child, task, files, deadline, cancel, on_activity).await
+}
+
+/// What `monitor` reads while a file is processed.
+struct Watched {
+    events: PathBuf,
+    console: Tail,
+}
+
+/// Waits for the process tree to end, enforcing the time limits.
+///
+/// The startup limit matters: BatchRvt restarts Revit without limit if Revit exits
+/// before it begins on a file.
+async fn monitor(
+    child: &mut dyn ChildWrapper,
+    task: &Task,
+    mut files: Watched,
+    deadline: Option<Instant>,
+    cancel: &CancellationToken,
+    on_activity: &mut (dyn FnMut(&Activity) + Send),
+) -> Result<Attempt> {
+    let mut activity = Activity::default();
+    // Events already handled, as the whole file is read each time.
+    let mut seen = 0;
+    let seconds = Duration::from_secs;
+    let mut limit = Instant::now() + seconds(task.timeouts.startup_s);
+    let mut started = false;
+    let mut outcome: Option<Attempt> = None;
+
+    loop {
+        // Check for exit before reading, so the last events cannot be missed.
+        let exited = child.try_wait()?.is_some();
+
+        let before = activity.clone();
+        let events = read_events(&files.events)?;
+        let new = events.len().saturating_sub(seen);
+        seen = events.len();
+        for event in events.into_iter().skip(seen - new) {
+            match event {
+                Event::Started if !started => {
+                    started = true;
+                    limit = Instant::now() + seconds(task.timeouts.per_file_s);
+                }
+                Event::Script {
+                    name,
+                    number,
+                    count,
+                } => {
+                    activity = Activity {
+                        script: Some(ScriptPosition {
+                            name,
+                            number,
+                            count,
+                        }),
+                        progress: None,
+                    };
+                }
+                Event::Finished { status, message } if outcome.is_none() => {
+                    let state = match status {
+                        Status::Ok => FileState::Succeeded,
+                        Status::Error => FileState::ScriptError,
+                    };
+                    outcome = Some(Attempt::new(state, message));
+                    limit = Instant::now() + seconds(task.timeouts.exit_grace_s);
+                }
+                _ => {}
+            }
+        }
+
+        // Before the first script, lines of this shape are RBP's own output.
+        if let Some(progress) = files.console.latest() {
+            if started {
+                activity.progress = Some(progress);
+            }
+        }
+        if activity != before {
+            on_activity(&activity);
+        }
+
+        if exited {
+            return Ok(outcome.unwrap_or_else(|| {
+                if started {
+                    Attempt::new(
+                        FileState::RevitCrashed,
+                        "the process ended while a script was running".to_string(),
+                    )
+                } else {
+                    Attempt::new(
+                        FileState::NotStarted,
+                        "the process ended before any script started; see the logs".to_string(),
+                    )
+                }
+            }));
+        }
+
+        let now = Instant::now();
+        let stop = if cancel.is_cancelled() {
+            Some(Attempt::new(FileState::Cancelled, None))
+        } else if deadline.is_some_and(|d| now >= d) {
+            Some(Attempt::new(
+                FileState::TimedOut,
+                "the task time limit was reached".to_string(),
+            ))
+        } else if now >= limit {
+            let message = if started {
+                format!(
+                    "scripts did not finish within {}s",
+                    task.timeouts.per_file_s
+                )
+            } else {
+                format!("no script started within {}s", task.timeouts.startup_s)
+            };
+            Some(Attempt::new(FileState::TimedOut, message))
+        } else {
+            None
+        };
+        if let Some(stop) = stop {
+            child.start_kill()?;
+            child.wait().await?;
+            // Scripts which had already finished keep their result.
+            return Ok(outcome.unwrap_or(stop));
+        }
+
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+}
+
+/// Every complete line so far. A line still being written is left for the next poll.
+fn read_events(path: &Path) -> Result<Vec<Event>> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        // Windows can refuse a read while the writer has the file open.
+        Err(_) => return Ok(Vec::new()),
+    };
+    let complete = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    Ok(String::from_utf8_lossy(&bytes[..complete])
+        .lines()
+        .filter_map(|line| serde_json::from_str(line.trim_start_matches('\u{feff}')).ok())
+        .collect())
+}
