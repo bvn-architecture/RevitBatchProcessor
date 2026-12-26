@@ -9,7 +9,7 @@ Revit 2026.1 in viewer mode, RBP v1.13.0-beta, one central file opened detached.
 
 Step 1, first run (26 December 2026): console, progress, two files, script error, abort, time
 limit, cancel, folder, audit and both workset tests passed. Retry failed through a fault in the
-test script, since fixed and waiting to be repeated. The script file list, new local, restart and
+test script, and passed once that was fixed. The script file list, new local, restart and
 status page checks have not been run.
 
 ## Steps

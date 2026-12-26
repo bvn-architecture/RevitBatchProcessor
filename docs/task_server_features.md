@@ -33,7 +33,7 @@ one central file opened detached with worksets closed.
 | Wrapper script which records each file's outcome | Done | Success and script error seen with Revit (IronPython 2.7) |
 | Startup, per-file and whole-task time limits | Done | Per-file limit seen with Revit |
 | Stop Revit together with `BatchRvt` on timeout or cancel | Done | Seen with Revit. Processes left behind are stopped 60 s after `BatchRvt` exits |
-| Retries (off by default) | Done | A second attempt was made with Revit; the step 1 check needs repeating |
+| Retries (off by default) | Done | Seen with Revit |
 | Continue or abort the task after a failure | Done | Abort seen with Revit |
 | Cancel a running or queued task | Done | Running task seen with Revit |
 | Report saved for each run | Done | |
