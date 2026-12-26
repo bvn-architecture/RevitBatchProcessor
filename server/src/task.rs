@@ -15,6 +15,13 @@ pub struct Task {
     pub files: FileSource,
     /// Run in order on each file. The first failure stops the remaining scripts for that file.
     pub scripts: Vec<PathBuf>,
+    /// Folders added to the search path of every script, for shared libraries.
+    #[serde(default)]
+    pub python_path: Vec<PathBuf>,
+    /// Run in order, outside Revit, once the files are done. Skipped if no file
+    /// succeeded, or if the run was stopped early.
+    #[serde(default)]
+    pub after: Vec<PathBuf>,
     #[serde(default)]
     pub open: OpenOptions,
     /// Revit version to use for every file. Defaults to the version each file was saved in.
@@ -96,6 +103,8 @@ pub struct Timeouts {
     pub task_s: Option<u64>,
     /// How long Revit may take to close after the scripts have finished.
     pub exit_grace_s: u64,
+    /// For each `after` script.
+    pub after_s: u64,
 }
 
 impl Default for Timeouts {
@@ -105,6 +114,7 @@ impl Default for Timeouts {
             per_file_s: 1800,
             task_s: None,
             exit_grace_s: 120,
+            after_s: 1800,
         }
     }
 }
@@ -148,6 +158,8 @@ impl Task {
             }
         };
         self.scripts.iter_mut().for_each(resolve);
+        self.python_path.iter_mut().for_each(resolve);
+        self.after.iter_mut().for_each(resolve);
         match &mut self.files {
             FileSource::List(files) => files.iter_mut().for_each(resolve),
             FileSource::Folder { path, .. } => resolve(path),
@@ -158,7 +170,14 @@ impl Task {
     pub fn validate(&self) -> Result<()> {
         ensure!(!self.name.trim().is_empty(), "name is empty");
         ensure!(!self.scripts.is_empty(), "no scripts given");
-        for script in &self.scripts {
+        for folder in &self.python_path {
+            ensure!(
+                folder.is_dir(),
+                "python_path folder not found: {}",
+                folder.display()
+            );
+        }
+        for script in self.scripts.iter().chain(&self.after) {
             ensure!(script.is_file(), "script not found: {}", script.display());
             let is_python = script
                 .extension()
@@ -173,6 +192,10 @@ impl Task {
         ensure!(
             self.timeouts.startup_s > 0,
             "timeouts.startup_s must be above 0"
+        );
+        ensure!(
+            self.timeouts.after_s > 0,
+            "timeouts.after_s must be above 0"
         );
         ensure!(
             self.timeouts.per_file_s > 0,

@@ -34,7 +34,12 @@ pub struct RunnerConfig {
     pub wrapper_script: PathBuf,
     /// Extra command line for Revit, e.g. `/viewer`.
     pub revit_arguments: Option<String>,
+    /// Runs a task's `after` scripts, e.g. IronPython's `ipy.exe`.
+    pub python: Option<PathBuf>,
 }
+
+/// Where the output of the `after` scripts goes, inside the run folder.
+pub const AFTER_LOG: &str = "after.log";
 
 /// A line written by the wrapper script.
 #[derive(Debug, Deserialize)]
@@ -117,6 +122,12 @@ pub async fn run_observed(
         files: Vec::new(),
     };
     publish(&report, &run_folder, on_change);
+
+    // Better to say so now than after the files have been processed.
+    if !task.after.is_empty() && config.python.is_none() {
+        report.message = Some("the task has `after` scripts, but no Python was given".into());
+        return finish(report, RunState::Error, &run_folder, on_change);
+    }
 
     let resolved = tokio::select! {
         files = provider::resolve(&task.files, &run_folder) => files,
@@ -203,9 +214,26 @@ pub async fn run_observed(
             file.state = FileState::Skipped;
         }
     }
+    let any_succeeded = report.files.iter().any(|f| f.state == FileState::Succeeded);
+    let mut after_failed = false;
+    if stopped.is_none() && any_succeeded && !cancel.is_cancelled() {
+        for script in &task.after {
+            let name = script.file_name().unwrap_or_default().to_string_lossy();
+            report.message = Some(format!("running {name}"));
+            publish(&report, &run_folder, on_change);
+            report.message = None;
+            if let Err(error) = run_after(config, task, script, &run_folder, deadline, cancel).await
+            {
+                report.message = Some(format!("{name}: {error:#}"));
+                after_failed = true;
+                break;
+            }
+        }
+    }
+
     let state = if cancel.is_cancelled() {
         RunState::Cancelled
-    } else if report.files.iter().all(|f| f.state == FileState::Succeeded) {
+    } else if !after_failed && report.files.iter().all(|f| f.state == FileState::Succeeded) {
         RunState::Succeeded
     } else if deadline.is_some_and(|d| Instant::now() >= d) {
         RunState::TimedOut
@@ -241,6 +269,64 @@ async fn sleep_until(deadline: Option<Instant>) {
     }
 }
 
+/// Runs one `after` script, adding its output to [`AFTER_LOG`].
+async fn run_after(
+    config: &RunnerConfig,
+    task: &Task,
+    script: &Path,
+    run_folder: &Path,
+    deadline: Option<Instant>,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    let python = config.python.as_ref().context("no Python was given")?;
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(run_folder.join(AFTER_LOG))?;
+    let errors = log.try_clone()?;
+    let search_path = std::env::join_paths(&task.python_path)?;
+    let mut command = CommandWrap::with_new(python, |c| {
+        c.arg(script)
+            .current_dir(script.parent().unwrap_or(run_folder))
+            .env("IRONPYTHONPATH", &search_path)
+            .env("RBP_RUN_FOLDER", run_folder)
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(errors);
+    });
+    kill_as_a_tree(&mut command);
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("cannot start {}", python.display()))?;
+
+    let limit = Instant::now() + Duration::from_secs(task.timeouts.after_s);
+    let limit = deadline.map_or(limit, |d| d.min(limit));
+    let status = tokio::select! {
+        status = child.wait() => Some(status?),
+        _ = cancel.cancelled() => None,
+        _ = tokio::time::sleep_until(limit) => None,
+    };
+    match status {
+        Some(status) => {
+            anyhow::ensure!(status.success(), "failed with {status}; see {AFTER_LOG}");
+            Ok(())
+        }
+        None => {
+            child.start_kill()?;
+            child.wait().await?;
+            anyhow::bail!("stopped before it finished")
+        }
+    }
+}
+
+fn kill_as_a_tree(command: &mut CommandWrap) {
+    command.wrap(KillOnDrop);
+    #[cfg(windows)]
+    command.wrap(process_wrap::tokio::JobObject);
+    #[cfg(unix)]
+    command.wrap(process_wrap::tokio::ProcessGroup::leader());
+}
+
 async fn run_file(
     config: &RunnerConfig,
     task: &Task,
@@ -261,6 +347,7 @@ async fn run_file(
         serde_json::to_vec_pretty(&json!({
             "events_path": events_file,
             "scripts": task.scripts,
+            "python_path": task.python_path,
         }))?,
     )?;
 
@@ -296,11 +383,7 @@ async fn run_file(
         };
     });
     // Revit is a child of BatchRvt.exe, so both must be killed together.
-    command.wrap(KillOnDrop);
-    #[cfg(windows)]
-    command.wrap(process_wrap::tokio::JobObject);
-    #[cfg(unix)]
-    command.wrap(process_wrap::tokio::ProcessGroup::leader());
+    kill_as_a_tree(&mut command);
 
     let mut child = command
         .spawn()

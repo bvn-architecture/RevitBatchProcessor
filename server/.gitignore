@@ -1,4 +1,5 @@
 /target
 /runs
+/step2/data*/
 # Rust programs live here; the repo root ignores every bin/ folder.
 !/src/bin/

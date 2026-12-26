@@ -17,9 +17,9 @@ status page checks have not been run.
 | # | Step | What gets done | Requirements |
 |---|---|---|---|
 | 1 | Finish testing what is built | See below | Windows VM with more free memory; a small 2026 model, and a copy of a small central model |
-| 2 | Run real scripts | Run them through the server and add progress lines | One or two typical scripts, a test model, the expected results. A licensed Revit if they save, sync or use exports which viewer mode blocks |
+| 2 | Run real scripts | See below | A clone of SampleCodeRevitBatchProcessor on the VM, IronPython 3.4, the Navisworks NWC exporter |
 | 3 | Failure notification | Alert when a file or task fails | Choice of email, Teams or other webhook, or command; account details kept on the Windows machine |
-| 4 | Pre- and post-task scripts | Run steps outside Revit, before and after a task | Examples of what they should do, and the language |
+| 4 | Pre-task scripts | Run steps outside Revit before a task. Post-task (`after`) scripts were built in step 2 | Examples of what they should do |
 | 5 | Unattended running | Start the server at logon; install and update guide | The machine it will live on, an account which stays logged in, a clean set of add-ins |
 | 6 | Windows build and tests | Build and test automatically | GitHub Actions enabled on the fork |
 | 7 | Scheduling | Timed and recurring tasks | Which schedules are needed; what happens to a run missed while the machine was off |
@@ -93,3 +93,42 @@ which lets the controller run any program on the Revit machine.
 | "Cancel" button | The task stops and Revit disappears from Task Manager |
 | Press Ctrl-C in `connect.ps1` during a run, then start it again | Revit closes; that run shows as interrupted |
 | `ws_` results | `close_all` reports 0 open, `open_all` reports all open |
+
+## Step 2: real scripts
+
+Two scripts from SampleCodeRevitBatchProcessor: `ModifyExportNWC_IFC.py`, and the family
+report of The Chain (`_00_ReportFamilyData`). The report is the first part of the most
+demanding flow there.
+
+| The Chain does | Here |
+|---|---|
+| `Pre_FileSelectNoUI.py` writes four task lists | `files.folder` lists the library |
+| `ReportFamilyData.py`, four Revit sessions, many families each | The same script, one Revit at a time, one per family |
+| `settings.py` finds duHast | `python_path` |
+| `Post_FamilyData.py` combines the reports | `after` |
+| `Pre_MarkerFiles.py` and the log check (`ProcessExceptions`, `SecondProcessFamilies.csv`) | Not run. The run's report lists the families which failed |
+
+One Revit per family is fine for a test but far too slow for a library of thousands. Keeping
+a Revit session for many files has to be decided before The Chain can move over (step 8).
+
+### Run
+
+On the Revit machine, clone the sample repository, then from `server\step2`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\connect.ps1 -Controller user@address -SampleRepo C:\repos\SampleCodeRevitBatchProcessor -Model C:\models\small.rvt
+```
+
+On the controller, from `server/step2`:
+
+```
+python3 run_tests.py ~/rbp-logs/vm.json
+```
+
+| Test | Passes when |
+|---|---|
+| `export` | At least one non-empty export file is written; the result lists which |
+| `family` | Every family succeeds, no data processor reports a failure, and the combined base data report is new |
+
+The model needs 3D views whose names start with `NWCP` or `NWCS` for the view exports.
+Autodesk documents IFC export as limited in viewer mode, so some exports may fail there.

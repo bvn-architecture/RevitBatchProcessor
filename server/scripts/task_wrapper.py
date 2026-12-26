@@ -11,6 +11,7 @@ from System.IO import File, Path
 
 import exception_util
 import json_util
+import path_util
 import revit_script_util
 import script_util
 from revit_script_util import Output
@@ -34,6 +35,8 @@ def Main():
     job = ReadJob()
     eventsPath = str(job["events_path"])
     WriteEvent(eventsPath, event="started")
+    for folder in job["python_path"]:
+        path_util.AddSearchPath(str(folder))
     scripts = [str(script) for script in job["scripts"]]
     for number, scriptFilePath in enumerate(scripts, 1):
         WriteEvent(

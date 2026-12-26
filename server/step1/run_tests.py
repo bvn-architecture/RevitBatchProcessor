@@ -232,8 +232,8 @@ class Tests:
         self.submitted = []
 
 
-def main():
-    names = [n[5:] for n in Tests.__dict__ if n.startswith("test_")]
+def main(tests_class=Tests, step="step1", names=None):
+    names = names or [n[5:] for n in Tests.__dict__ if n.startswith("test_")]
     parser = argparse.ArgumentParser()
     parser.add_argument("details", type=pathlib.Path)
     parser.add_argument("--only", help="comma separated: " + ",".join(names))
@@ -252,9 +252,9 @@ def main():
         raise SystemExit("Revit is already running on the server. Close it first.")
 
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    out = args.out or args.details.parent / "step1" / stamp
+    out = args.out or args.details.parent / step / stamp
     out.mkdir(parents=True, exist_ok=True)
-    tests = Tests(server, out)
+    tests = tests_class(server, out)
     failures = 0
     with open(out / "results.txt", "a") as results:
         for name in chosen:

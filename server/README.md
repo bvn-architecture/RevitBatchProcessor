@@ -32,6 +32,11 @@ Checks the server against real Revit, driven from another computer: `step1/conne
 Revit machine, then `step1/run_tests.py` on the other one. See the
 [plan](../docs/task_server_plan.md).
 
+## Step 2 tests
+
+Real scripts from SampleCodeRevitBatchProcessor, with `step2/connect.ps1` and
+`step2/run_tests.py`. See the [plan](../docs/task_server_plan.md#step-2-real-scripts).
+
 ## Server
 
 ```
@@ -43,7 +48,8 @@ It shows the running task, the current file and script, script progress, the que
 and each file's console output.
 
 Only scripts inside a `--scripts` folder can be run. `--allow-commands` enables `files.command`,
-which lets anyone holding the token run any program. The server listens on `127.0.0.1:8740`
+which lets anyone holding the token run any program. `--python <ipy.exe>` enables `after`
+scripts; they, `scripts` and `python_path` must all be inside a `--scripts` folder. The server listens on `127.0.0.1:8740`
 (`--listen` changes it) and keeps its token and runs in `rbp-data` (`--data`).
 
 Revit needs a desktop, so run the server as a logged-in user, not as a Windows service.
@@ -60,6 +66,7 @@ Send `Authorization: Bearer <token>`.
 | `GET /api/host` | How many Revit processes are running (Windows) |
 | `POST /api/runs/{id}/cancel` | Cancel it |
 | `GET /api/runs/{id}/files/{n}/console?from=` | Console output of file `n`, counting from 0 |
+| `GET /api/runs/{id}/after/console?from=` | Output of the `after` scripts |
 
 ## Reporting progress from a script
 
@@ -118,12 +125,17 @@ Only `name`, `files` and `scripts` are required. Relative paths are relative to 
 `scripts` are ordinary RBP Python task scripts, run in order on each file.
 The first failure stops the rest for that file.
 
+`python_path` lists folders the scripts can import from. `after` lists scripts run once, outside
+Revit, when the files are done, with the server's `--python` (their output: `after.log`). They are
+skipped if no file succeeded or the run was stopped early, and a failure fails the run.
+`timeouts.after_s` limits each one (1800 by default).
+
 `then` is `continue` or `abort_task`. Retries are off by default, because repeating a script
 that changes a model can apply the change twice.
 
 ## Not supported yet
 
-Dynamo scripts, cloud models, pre and post scripts, notifications, parallel sessions, scheduling.
+Dynamo scripts, cloud models, scripts before a task, notifications, parallel sessions, scheduling.
 
 ## Test
 

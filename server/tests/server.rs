@@ -16,6 +16,7 @@ fn open(folder: &Path) -> Arc<Server> {
             batchrvt: env!("CARGO_BIN_EXE_fake-batchrvt").into(),
             wrapper_script: concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/task_wrapper.py").into(),
             revit_arguments: None,
+            python: None,
         },
         data_folder: folder.join("data"),
         script_roots: vec![folder.join("scripts")],
@@ -96,6 +97,16 @@ async fn refuses_unapproved_scripts_and_commands() {
     command["files"] = json!({"command": {"program": "whoami"}});
     let (status, _) = call(&app, "POST", "/api/tasks", Some(&command)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    // No Python was given, and the search path is limited like the scripts are.
+    for (key, value) in [
+        ("after", json!([folder.path().join("scripts/audit.py")])),
+        ("python_path", json!([folder.path()])),
+    ] {
+        let mut task = task(folder.path(), "ok", "scripts/audit.py");
+        task[key] = value;
+        let (status, _) = call(&app, "POST", "/api/tasks", Some(&task)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{key}");
+    }
 }
 
 #[tokio::test]

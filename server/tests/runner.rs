@@ -12,6 +12,7 @@ fn config() -> RunnerConfig {
         batchrvt: env!("CARGO_BIN_EXE_fake-batchrvt").into(),
         wrapper_script: concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/task_wrapper.py").into(),
         revit_arguments: None,
+        python: None,
     }
 }
 
@@ -230,4 +231,53 @@ async fn command_source() {
 fn unknown_settings_are_rejected() {
     let task = r#"{"name":"a","files":{"list":["a.rvt"]},"scripts":["a.py"],"pre":[]}"#;
     assert!(serde_json::from_str::<Task>(task).is_err());
+}
+
+/// A shell stands in for Python.
+#[cfg(unix)]
+#[tokio::test]
+async fn after_scripts_run_once_the_files_are_done() {
+    let mut config = config();
+    config.python = Some("/bin/sh".into());
+
+    let (folder, mut task) = setup(&["ok", "error"]);
+    let after = folder.path().join("after.py");
+    std::fs::write(&after, "echo \"path=$IRONPYTHONPATH\"").unwrap();
+    task.after = vec![after.clone()];
+    task.python_path = vec![folder.path().to_path_buf()];
+    let report = run_with(config.clone(), &task, folder.path()).await;
+    assert_eq!(report.state, RunState::Failed);
+    assert_eq!(report.message, None);
+    let log = std::fs::read_to_string(folder.path().join("run/after.log")).unwrap();
+    assert_eq!(log, format!("path={}\n", folder.path().display()));
+
+    // Its failure fails a run whose files all succeeded.
+    let (folder, mut task) = setup(&["ok"]);
+    let after = folder.path().join("after.py");
+    std::fs::write(&after, "exit 3").unwrap();
+    task.after = vec![after.clone()];
+    let report = run_with(config.clone(), &task, folder.path()).await;
+    assert_eq!(report.state, RunState::Failed);
+    assert!(report.message.unwrap().starts_with("after.py: failed"));
+
+    // Nothing to work on, so it does not run.
+    let (folder, mut task) = setup(&["error"]);
+    task.after = vec![after.clone()];
+    run_with(config.clone(), &task, folder.path()).await;
+    assert!(!folder.path().join("run/after.log").exists());
+
+    // A time limit stops it.
+    let (folder, mut task) = setup(&["ok"]);
+    std::fs::write(&after, "sleep 600").unwrap();
+    task.after = vec![after];
+    task.timeouts.after_s = 1;
+    let report = run_with(config, &task, folder.path()).await;
+    assert!(report.message.unwrap().contains("stopped"));
+
+    // Without Python the files are not touched.
+    let (folder, mut task) = setup(&["ok"]);
+    task.after = vec![task.scripts[0].clone()];
+    let report = run(&task, folder.path()).await;
+    assert_eq!(report.state, RunState::Error);
+    assert!(report.files.is_empty());
 }

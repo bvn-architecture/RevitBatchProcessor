@@ -180,7 +180,16 @@ impl Server {
     /// Whether this server is willing to run the task.
     fn check(&self, task: &Task) -> Result<(), String> {
         task.validate().map_err(|e| format!("{e:#}"))?;
-        for script in &task.scripts {
+        let used = task.scripts.iter().chain(&task.after);
+        for path in used.clone().chain(&task.python_path) {
+            if path.is_relative() {
+                return Err(format!("paths must be absolute: {}", path.display()));
+            }
+        }
+        if !task.after.is_empty() && self.settings.runner.python.is_none() {
+            return Err("`after` scripts are off; start the server with --python".into());
+        }
+        for script in used.chain(&task.python_path) {
             let real = script
                 .canonicalize()
                 .map_err(|e| format!("{}: {e}", script.display()))?;
@@ -190,10 +199,7 @@ impl Server {
                 .iter()
                 .any(|r| real.starts_with(r))
             {
-                return Err(format!(
-                    "script is outside the allowed folders: {}",
-                    script.display()
-                ));
+                return Err(format!("outside the allowed folders: {}", script.display()));
             }
         }
         let relative: Option<&Path> = match &task.files {
@@ -204,14 +210,6 @@ impl Server {
             }
             FileSource::Command { .. } => None,
         };
-        if let Some(path) = task
-            .scripts
-            .iter()
-            .map(PathBuf::as_path)
-            .find(|p| p.is_relative())
-        {
-            return Err(format!("paths must be absolute: {}", path.display()));
-        }
         match relative {
             Some(path) => Err(format!("paths must be absolute: {}", path.display())),
             None => Ok(()),
@@ -398,6 +396,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/runs/{id}", get(run))
         .route("/runs/{id}/cancel", post(cancel))
         .route("/runs/{id}/files/{file}/console", get(console))
+        .route("/runs/{id}/after/console", get(after_console))
         .route_layer(middleware::from_fn_with_state(server.clone(), authorise));
     Router::new()
         .route("/", get(page))
@@ -488,6 +487,19 @@ async fn console(
         Some(console) => Json(console).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// Output of the `after` scripts.
+async fn after_console(
+    State(server): State<Arc<Server>>,
+    UrlPath(id): UrlPath<String>,
+    Query(query): Query<ConsoleQuery>,
+) -> Response {
+    if server.view(&id).is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let log = server.run_folder(&id).join("work").join(runner::AFTER_LOG);
+    Json(read_console(&log, query.from)).into_response()
 }
 
 async fn cancel(State(server): State<Arc<Server>>, UrlPath(id): UrlPath<String>) -> StatusCode {

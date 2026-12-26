@@ -133,7 +133,8 @@ function currentView(run) {
       ? `${done} of ${run.files.length} files finished` + (failed ? `, ${failed} not successful` : "")
       : "Finding files…"),
     bar(done, run.files.length),
-  ];
+    run.message ? el("div", {}, run.message) : null,
+  ].filter(Boolean);
   if (!file) return view;
 
   const activity = file.activity || {};

@@ -9,7 +9,7 @@ use rbp_server::server::{router, Server, Settings};
 
 const USAGE: &str = "usage: rbp-server --batchrvt <path to BatchRvt.exe> --scripts <folder> \
 [--scripts <folder>...] [--wrapper <task_wrapper.py>] [--data <folder>] [--listen <ip:port>] \
-[--viewer] [--allow-commands]";
+[--viewer] [--allow-commands] [--python <ipy.exe>]";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -17,6 +17,7 @@ async fn main() -> Result<()> {
     let (mut batchrvt, mut revit_arguments) = (None, None);
     let mut script_roots = Vec::new();
     let mut allow_commands = false;
+    let mut python = None;
     let mut wrapper = PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/scripts/task_wrapper.py"
@@ -33,6 +34,7 @@ async fn main() -> Result<()> {
             "--listen" => listen = value()?.parse().context("--listen needs ip:port")?,
             "--viewer" => revit_arguments = Some("/viewer".to_string()),
             "--allow-commands" => allow_commands = true,
+            "--python" => python = Some(PathBuf::from(value()?)),
             _ => bail!("unknown option {arg}\n{USAGE}"),
         }
     }
@@ -41,6 +43,7 @@ async fn main() -> Result<()> {
         batchrvt: std::path::absolute(batchrvt.context(USAGE)?)?,
         wrapper_script: std::path::absolute(wrapper)?,
         revit_arguments,
+        python,
     };
     ensure!(
         runner.batchrvt.is_file(),
@@ -52,6 +55,10 @@ async fn main() -> Result<()> {
         "not found: {}",
         runner.wrapper_script.display()
     );
+
+    if let Some(python) = &runner.python {
+        ensure!(python.is_file(), "not found: {}", python.display());
+    }
 
     // Bind first: a second server on the same port must not touch the first one's runs.
     let listener = tokio::net::TcpListener::bind(listen)

@@ -10,7 +10,7 @@ use rbp_server::task::Task;
 use tokio_util::sync::CancellationToken;
 
 const USAGE: &str = "usage: rbp-run <task.json> --batchrvt <path to BatchRvt.exe> \
-[--wrapper <task_wrapper.py>] [--runs <folder>] [--viewer]";
+[--wrapper <task_wrapper.py>] [--runs <folder>] [--viewer] [--python <ipy.exe>]";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -21,12 +21,14 @@ async fn main() -> Result<()> {
         "/scripts/task_wrapper.py"
     ));
     let mut runs = PathBuf::from("runs");
+    let mut python = None;
     while let Some(arg) = args.next() {
         let mut value = || args.next().map(PathBuf::from).context(USAGE);
         match arg.to_str() {
             Some("--batchrvt") => batchrvt = Some(value()?),
             Some("--wrapper") => wrapper = value()?,
             Some("--runs") => runs = value()?,
+            Some("--python") => python = Some(value()?),
             Some("--viewer") => revit_arguments = Some("/viewer".to_string()),
             Some(other) if other.starts_with("--") => bail!("unknown option {other}\n{USAGE}"),
             _ if task.is_none() => task = Some(PathBuf::from(arg)),
@@ -38,6 +40,7 @@ async fn main() -> Result<()> {
         batchrvt: std::path::absolute(batchrvt.context(USAGE)?)?,
         wrapper_script: std::path::absolute(wrapper)?,
         revit_arguments,
+        python,
     };
     ensure!(
         config.batchrvt.is_file(),
