@@ -3,7 +3,16 @@
 Runs Revit Batch Processor tasks, one `BatchRvt.exe` process per Revit file.
 The existing GUI and command line are unaffected.
 
-**Status:** tested against a fake `BatchRvt` only. It has not yet been run with Revit.
+**Status:** early. One end-to-end run has worked: Revit 2026.1 in viewer mode with RBP v1.13.0-beta.
+
+## Requirements on the Revit machine
+
+- An RBP release which matches Revit's .NET version. v1.13.1-beta is built for .NET 10
+  (Revit 2025.5 or 2026.5 and later); for earlier updates use v1.13.0-beta.
+  A mismatch shows as *External Tool Failure* for `BatchRvtAddin`.
+- One copy of the RBP add-in: not both a per-user and an all-users install.
+- As few other add-ins as possible, especially Python ones. In testing, scripts failed with a
+  syntax error in `encodings\__init__.py` until RevitPythonShell was turned off.
 
 ## First test (Windows)
 

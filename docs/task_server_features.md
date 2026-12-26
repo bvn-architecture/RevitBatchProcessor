@@ -5,9 +5,12 @@ The server is an addition: the existing RBP GUI and command line stay as they ar
 
 | Status | Meaning |
 |---|---|
-| **Done** | Built and tested against a fake `BatchRvt`. **Nothing has been run with Revit yet.** |
-| **In progress** | Built, but can only be proven on Windows with Revit, or only partly built. |
+| **Done** | Built and tested against a fake `BatchRvt`, or seen working with Revit where the note says so. |
+| **In progress** | Built but not yet proven on Windows with Revit, or only partly built. |
 | **Not started** | No code yet. |
+
+First run with Revit: 26 December 2026, Revit 2026.1 in viewer mode, RBP v1.13.0-beta,
+one central file opened detached with worksets closed.
 
 ## Tasks and files
 
@@ -18,7 +21,7 @@ The server is an addition: the existing RBP GUI and command line stay as they ar
 | Files from a folder | Done | `.rvt` and `.rfa`, optionally with subfolders; numbered backups left out |
 | Files from a script or program | Done | Over the API only with `--allow-commands` |
 | Several scripts per file | Done | The first failure stops the rest for that file |
-| Open options: detach or new local, worksets, audit | In progress | Passed to `BatchRvt`, not yet checked with real models |
+| Open options: detach or new local, worksets, audit | In progress | Detach with worksets closed works with Revit; the other options are unchecked |
 | Choose the Revit version | In progress | Passed to `BatchRvt`, not yet checked |
 
 ## Running and failure handling
@@ -26,9 +29,9 @@ The server is an addition: the existing RBP GUI and command line stay as they ar
 | Feature | Status | Notes |
 |---|---|---|
 | One `BatchRvt` process per file | Done | |
-| Wrapper script which records each file's outcome | In progress | Tried with stand-ins, not inside Revit's IronPython |
+| Wrapper script which records each file's outcome | Done | Success and script error seen with Revit (IronPython 2.7) |
 | Startup, per-file and whole-task time limits | Done | |
-| Stop Revit together with `BatchRvt` on timeout or cancel | In progress | The Windows code compiles but has not been run |
+| Stop Revit together with `BatchRvt` on timeout or cancel | In progress | Not yet confirmed on Windows. Also stops processes left behind 10 s after `BatchRvt` exits (untested) |
 | Retries (off by default) | Done | |
 | Continue or abort the task after a failure | Done | |
 | Cancel a running or queued task | Done | |
@@ -52,8 +55,8 @@ The server is an addition: the existing RBP GUI and command line stay as they ar
 
 | Feature | Status | Notes |
 |---|---|---|
-| Running task, current file and script | In progress | The data is tested; the page has not been viewed in a browser |
-| Progress bar from script output (`label: 3 of 12`) | In progress | Tested with the fake; live output from Revit not yet checked |
+| Running task, current file and script | Done | Seen with Revit |
+| Progress bar from script output (`label: 3 of 12`) | Done | Seen with Revit |
 | Console output on request | In progress | As above |
 | Queue, recent runs and cancel buttons | In progress | Page not yet viewed in a browser |
 
@@ -61,8 +64,8 @@ The server is an addition: the existing RBP GUI and command line stay as they ar
 
 | Feature | Status | Notes |
 |---|---|---|
-| Revit 2026 in viewer mode (no licence) | In progress | `--viewer`; needs the updated `revit_process.py` |
-| First test script for Windows | In progress | `server/first-test/`, not yet run |
+| Revit 2026 in viewer mode (no licence) | Done | `--viewer`; needs the updated `revit_process.py` |
+| First test script for Windows | Done | `server/first-test/` |
 | Fake `BatchRvt` and automated tests | Done | `cargo test` in `server/` |
 | Automated Windows build and tests | Not started | |
 | Installer and start at logon | Not started | |

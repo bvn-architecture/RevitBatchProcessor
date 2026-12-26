@@ -21,6 +21,8 @@ use crate::report::{Activity, FileReport, FileState, Report, RunState, ScriptPos
 use crate::task::{OpenMode, Task, Then};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
+/// How long processes left behind by BatchRvt may run before they are stopped.
+const LEFTOVER_GRACE: Duration = Duration::from_secs(10);
 
 /// Read by `revit_process.py` and passed on to `Revit.exe`.
 pub const REVIT_ARGUMENTS_VARIABLE: &str = "BATCHRVT__REVIT_ARGUMENTS";
@@ -335,10 +337,21 @@ async fn monitor(
     let mut limit = Instant::now() + seconds(task.timeouts.startup_s);
     let mut started = false;
     let mut outcome: Option<Attempt> = None;
+    let mut batchrvt_gone: Option<Instant> = None;
 
     loop {
         // Check for exit before reading, so the last events cannot be missed.
-        let exited = child.try_wait()?.is_some();
+        let mut exited = child.try_wait()?.is_some();
+        // On Windows the above waits for every process BatchRvt started, and helpers
+        // started by Revit can outlive it by a long time.
+        if !exited && child.inner_mut().try_wait()?.is_some() {
+            let since = *batchrvt_gone.get_or_insert_with(Instant::now);
+            if since.elapsed() >= LEFTOVER_GRACE {
+                child.start_kill()?;
+                child.wait().await?;
+                exited = true;
+            }
+        }
 
         let before = activity.clone();
         let events = read_events(&files.events)?;
