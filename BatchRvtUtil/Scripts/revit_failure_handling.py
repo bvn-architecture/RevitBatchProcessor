@@ -32,7 +32,7 @@ from Autodesk.Revit.DB.Events import FailuresProcessingEventArgs
 
 import global_test_mode
 import exception_util
-import revit_element_id_util 
+import revit_element_id_util
 
 REVIT_WARNINGS_MESSAGE_HANDLER_PREFIX = "[ REVIT WARNINGS HANDLER ]"
 
@@ -125,7 +125,7 @@ def ProcessFailures(failuresAccessor, output, rollBackOnWarning=False):
                     result = FailureProcessingResult.ProceedWithRollBack
         else:
             result = FailureProcessingResult.Continue
-    except Exception, e:
+    except Exception as e:
         output()
         output("ERROR: the failure handler generated an error!")
         exception_util.LogOutputErrorDetails(e, output)
@@ -178,4 +178,3 @@ def WithFailuresProcessingHandler(app, action, output_):
     finally:
         app.FailuresProcessing -= failuresProcessingEventHandler
     return result
-

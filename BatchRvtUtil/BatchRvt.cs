@@ -55,7 +55,7 @@ public static class BatchRvt
         UseSameSessionForFilesOfSameVersion = 1
     }
 
-
+    // TODO VERSION UPDATE: Add new key, value for Revit version
     private static readonly Dictionary<RevitVersion.SupportedRevitVersion, string> BATCHRVT_ADDIN_FILENAMES =
         new Dictionary<RevitVersion.SupportedRevitVersion, string>()
         {
@@ -70,6 +70,8 @@ public static class BatchRvt
             { RevitVersion.SupportedRevitVersion.Revit2023, "BatchRvtAddin2023.addin" },
             { RevitVersion.SupportedRevitVersion.Revit2024, "BatchRvtAddin2024.addin" },
             { RevitVersion.SupportedRevitVersion.Revit2025, "BatchRvtAddin2025.addin" },
+            { RevitVersion.SupportedRevitVersion.Revit2026, "BatchRvtAddin2026.addin" },
+            { RevitVersion.SupportedRevitVersion.Revit2027, "BatchRvtAddin2027.addin" },
         };
 
 
@@ -218,8 +220,10 @@ public static class BatchRvt
 
     public static bool IsBatchRvtAddinInstalled(RevitVersion.SupportedRevitVersion revitVersion)
     {
+        // Revit 2027+ deploys manifests to Program Files\Autodesk\Revit\Addins\<year>, in
+        // addition to the per-machine (ProgramData) and per-user (AppData) locations.
         var revitAddinsBaseFolders = new[]
-            { Environment.SpecialFolder.CommonApplicationData, Environment.SpecialFolder.ApplicationData };
+            { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.CommonApplicationData, Environment.SpecialFolder.ApplicationData };
 
         var revitAddinsFolderPaths = revitAddinsBaseFolders
             .Select(f => RevitVersion.GetRevitAddinsFolderPath(revitVersion, f)).ToList();

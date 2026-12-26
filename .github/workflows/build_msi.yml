@@ -8,27 +8,26 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
         with:
           ref: master
 
       - name: Setup MSBuild path
-        uses: microsoft/setup-msbuild@v2     
+        uses: microsoft/setup-msbuild@v3     
 
       - name: Restore NuGet packages
         run: nuget restore "RevitBatchProcessor.sln"
       
       - name: Setup Python environment
-        uses: actions/setup-python@v2
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.8'
-          
-      - name: Build solution
-        run: |
-            msbuild "RevitBatchProcessor.sln" /p:Configuration=Release 
-          
+          python-version: '3.x'
+                    
       - name: Get version number
         id: version_num_set
         run: |
@@ -39,38 +38,114 @@ jobs:
             echo "Numeric only from that is $version_number"
             echo "version=$version_number" >> $env:GITHUB_OUTPUT
           
-      - name: Update installer config
+      - name: Update user installer config
         run: |
             $content = Get-Content -Path Setup/RevitBatchProcessor.iss -Raw
             echo "Input installer config is $content"
             $tag = "${{ github.event.release.tag_name }}"
+            # Replace the entire OutputBaseFilename line based on tag
             if ($tag -like "*-beta") {
-                $replaceWord = 'OutputBaseFilename=RevitBatchProcessorSetup_v{#AppVersion}-beta'
+                $content = $content -replace 'OutputBaseFilename=.*', 'OutputBaseFilename=RevitBatchProcessorSetup_v{#AppVersion}-beta'
             } else {
-                $replaceWord = 'OutputBaseFilename=RevitBatchProcessorSetup_v{#AppVersion}'
+                $content = $content -replace 'OutputBaseFilename=.*', 'OutputBaseFilename=RevitBatchProcessorSetup_v{#AppVersion}'
             }
             $content = $content -replace '#define AppVersion ".*"', '#define AppVersion "${{steps.version_num_set.outputs.version}}"'
-            $content = $content -replace 'OutputBaseFilename=RevitBatchProcessorSetup_v{#AppVersion}-beta', $replaceWord
-            $content = $content -replace 'OutputBaseFilename=RevitBatchProcessorSetup_v{#AppVersion}', $replaceWord
+            
+            
             echo "Updated installer config is $content"
             Set-Content -Path Setup/RevitBatchProcessor.iss -Value $content
-          
-      - name: Create installer file
-        id: create_installer_file
-        uses: Minionguyjpro/Inno-Setup-Action@v1.2.2
+
+      - name: Update admin installer config
+        run: |
+            $content = Get-Content -Path Setup/RevitBatchProcessor_admin.iss -Raw
+            echo "Input installer config is $content"
+            $tag = "${{ github.event.release.tag_name }}"
+            # Replace the entire OutputBaseFilename line based on tag
+            if ($tag -like "*-beta") {
+                $content = $content -replace 'OutputBaseFilename=.*', 'OutputBaseFilename=RevitBatchProcessorSetup_admin_v{#AppVersion}-beta'
+            } else {
+                $content = $content -replace 'OutputBaseFilename=.*', 'OutputBaseFilename=RevitBatchProcessorSetup_admin_v{#AppVersion}'
+            }
+            $content = $content -replace '#define AppVersion ".*"', '#define AppVersion "${{steps.version_num_set.outputs.version}}"'
+            
+            
+            echo "Updated installer config is $content"
+            Set-Content -Path Setup/RevitBatchProcessor_admin.iss -Value $content
+
+      - name: Update version number - GlobalAssemblyInfo.cs
+        run: |
+          $assemblyInfoFile = "Common/GlobalAssemblyInfo.cs"
+          $fileContent = Get-Content -Path $assemblyInfoFile -Raw
+          echo "Input version number is $fileContent"
+          $fileContent = $fileContent -replace '\("\d+\.\d+\.\d+"\)', "(`"${{steps.version_num_set.outputs.version}}`")" 
+          echo "Updated version number is $fileContent"
+          Set-Content -Path $assemblyInfoFile -Value $fileContent            
+
+      - name: Build solution
+        run: |
+            msbuild "RevitBatchProcessor.sln" /p:Configuration=Release /p:Platform="x64" /m
+
+      - name: Verify installer sources exist
+        shell: pwsh
+        run: |
+            $missing = @()
+            function Test-DirWithFiles($path) {
+              if (-not (Test-Path -Path $path -PathType Container)) { return "Missing directory: $path" }
+              $fileCount = (Get-ChildItem -Path $path -File -ErrorAction SilentlyContinue | Measure-Object).Count
+              if ($fileCount -eq 0) { return "Directory has no files (expected build output): $path" }
+              return $null
+            }
+
+            # 1. Inno Setup script file
+            $issFile = "Setup/RevitBatchProcessor.iss"
+            if (-not (Test-Path -Path $issFile -PathType Leaf)) { $missing += "Missing file: $issFile" }
+
+            # 2. GUI output directory
+            $guiOut = "BatchRvtGUI/bin/x64/Release"
+            $res = Test-DirWithFiles $guiOut; if ($res) { $missing += $res }
+
+            # 3. Addin years 2015-2027 (directories + .addin files)
+            foreach ($year in 2015..2027) {
+              $addinDir = "BatchRvtAddin$year/bin/x64/Release"
+              $res = Test-DirWithFiles $addinDir; if ($res) { $missing += $res }
+              if ($year -eq 2027) {
+                $addinFile = "BatchRvtAddin$year/BatchRvtAddin${year}_admin.addin"
+              } else {
+                $addinFile = "BatchRvtAddin$year/BatchRvtAddin$year.addin"
+              }
+              if (-not (Test-Path -Path $addinFile -PathType Leaf)) { $missing += "Missing file: $addinFile" }
+            }
+
+            if ($missing.Count -eq 0) {
+              Write-Host "Verification succeeded: all referenced installer sources exist."
+            } else {
+              Write-Host "The following required sources were NOT found:" 
+              $missing | ForEach-Object { Write-Host $_ }
+            }
+
+      - name: Create user installer file
+        id: create_installer_file_user
+        uses: Minionguyjpro/Inno-Setup-Action@v1.2.9
         with: 
           path: Setup/RevitBatchProcessor.iss
           
-      - name: Upload Release Asset
-        id: upload-release-asset 
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload Release Asset - user install msi
+        id: upload-release-asset_user 
+        uses: softprops/action-gh-release@v2
         with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: Setup\Output\RevitBatchProcessorSetup_${{github.event.release.tag_name}}.exe
-          asset_name: RevitBatchProcessorSetup_${{github.event.release.tag_name}}.exe
-          asset_content_type: application/octet-stream
+          files: Setup\Output\RevitBatchProcessorSetup_${{github.event.release.tag_name}}.exe
+
+      - name: Create admin installer file
+        id: create_installer_file_admin
+        uses: Minionguyjpro/Inno-Setup-Action@v1.2.9
+        with: 
+          path: Setup/RevitBatchProcessor_admin.iss
+          
+      - name: Upload Release Asset - admin install msi
+        id: upload-release-asset_admin
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Setup\Output\RevitBatchProcessorSetup_admin_${{github.event.release.tag_name}}.exe
 
       - name: Update readme with new version
         env:
@@ -80,7 +155,7 @@ jobs:
           python $env:GITHUB_WORKSPACE\.github\workflows\update_readme.py
           
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v3
+        uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "Update version to ${{github.event.release.tag_name}} in README and .iss file"

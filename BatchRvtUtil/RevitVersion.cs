@@ -28,6 +28,7 @@ namespace BatchRvtUtil;
 
 public static class RevitVersion
 {
+    // TODO VERSION UPDATE: Add new enum for Revit version
     public enum SupportedRevitVersion
     {
         Revit2015 = 0,
@@ -41,10 +42,13 @@ public static class RevitVersion
         Revit2023 = 8,
         Revit2024 = 9,
         Revit2025 = 10,
+        Revit2026 = 11,
+        Revit2027 = 12,
     }
 
     private const string REVIT_EXECUTABLE_FILE_NAME = "Revit.exe";
 
+    // TODO VERSION UPDATE: Add new key, value for Revit version
     private static readonly Dictionary<SupportedRevitVersion, string> REVIT_ADDINS_RELATIVE_PATHS =
         new Dictionary<SupportedRevitVersion, string>()
         {
@@ -58,9 +62,12 @@ public static class RevitVersion
             { SupportedRevitVersion.Revit2022, @".\Autodesk\Revit\Addins\2022" },
             { SupportedRevitVersion.Revit2023, @".\Autodesk\Revit\Addins\2023" },
             { SupportedRevitVersion.Revit2024, @".\Autodesk\Revit\Addins\2024" },
-            { SupportedRevitVersion.Revit2025, @".\Autodesk\Revit\Addins\2025" }
+            { SupportedRevitVersion.Revit2025, @".\Autodesk\Revit\Addins\2025" },
+            { SupportedRevitVersion.Revit2026, @".\Autodesk\Revit\Addins\2026" },
+            { SupportedRevitVersion.Revit2027, @".\Autodesk\Revit\Addins\2027" },
         };
 
+    // TODO VERSION UPDATE: Add new key, value for Revit version
     private static readonly Dictionary<SupportedRevitVersion, string> SUPPORTED_REVIT_VERSION_NUMBERS =
         new Dictionary<SupportedRevitVersion, string>()
         {
@@ -74,7 +81,9 @@ public static class RevitVersion
             { SupportedRevitVersion.Revit2022, "2022" },
             { SupportedRevitVersion.Revit2023, "2023" },
             { SupportedRevitVersion.Revit2024, "2024" },
-            { SupportedRevitVersion.Revit2025, "2025" }
+            { SupportedRevitVersion.Revit2025, "2025" },
+            { SupportedRevitVersion.Revit2026, "2026" },
+            { SupportedRevitVersion.Revit2027, "2027" },
         };
 
     private static Dictionary<SupportedRevitVersion, string> REVIT_EXECUTABLE_FOLDER_PATHS()
@@ -112,7 +121,7 @@ public static class RevitVersion
         return $"BatchRvtAddin{GetVersionNumber(supportedRevitVersion)}.addin";
     }
 
-
+    // TODO VERSION UPDATE: Add new key, value for Revit version
     private static readonly Dictionary<SupportedRevitVersion, string> REVIT_LOCAL_FOLDER_PATHS =
         new Dictionary<SupportedRevitVersion, string>()
         {
@@ -127,6 +136,8 @@ public static class RevitVersion
             { SupportedRevitVersion.Revit2023, @"C:\REVIT_LOCAL2023" },
             { SupportedRevitVersion.Revit2024, @"C:\REVIT_LOCAL2024" },
             { SupportedRevitVersion.Revit2025, @"C:\REVIT_LOCAL2025" },
+            { SupportedRevitVersion.Revit2026, @"C:\REVIT_LOCAL2026" },
+            { SupportedRevitVersion.Revit2027, @"C:\REVIT_LOCAL2027" },
         };
 
 
@@ -137,19 +148,18 @@ public static class RevitVersion
         using var sk = Registry.LocalMachine.OpenSubKey(appPath);
         if (sk is null) return null;
 
-        string revitSubkey = null;
+        // Newer Revit versions (e.g. 2027) expose multiple "REVIT-*" subkeys, only one of
+        // which holds InstallationLocation. Pick the first subkey that actually has the value.
         foreach (var revitKey in sk.GetSubKeyNames())
         {
             if (!revitKey.Contains("REVIT-")) continue;
 
-            revitSubkey = revitKey;
+            using var rk = sk.OpenSubKey(revitKey);
+            var installLocation = rk?.GetValue("InstallationLocation");
+            if (installLocation != null) return installLocation.ToString();
         }
 
-        if (revitSubkey == null) return null;
-
-        using var rk = sk.OpenSubKey(revitSubkey);
-        var installLocation = rk?.GetValue("InstallationLocation");
-        return installLocation?.ToString();
+        return null;
     }
 
     public static string GetRevitExecutableFolderPath(SupportedRevitVersion revitVersion)

@@ -9,9 +9,9 @@ Fully automated batch processing of Revit files with your own Python or Dynamo t
 
 ## Latest version (NEW)
 
-Version 1.11.0 beta release is available, which includes support for Revit 2024. [Installer is here](https://github.com/bvn-architecture/RevitBatchProcessor/releases/download/v1.11.0-beta/RevitBatchProcessorSetup_v1.11.0.exe)
+Version 1.13.1 beta release is available, which includes support for Revit 2027. [Installer is here](https://github.com/bvn-architecture/RevitBatchProcessor/releases/download/v1.13.1-beta/RevitBatchProcessorSetup_v1.13.1-beta.exe)
 
-See the [Releases](https://github.com/bvn-architecture/RevitBatchProcessor/releases) page for [v1.11.0-beta release notes](https://github.com/bvn-architecture/RevitBatchProcessor/releases/tag/v1.11.0-beta).
+See the [Releases](https://github.com/bvn-architecture/RevitBatchProcessor/releases) page for [v1.13.1 release notes](https://github.com/bvn-architecture/RevitBatchProcessor/releases/tag/v1.13.1-beta).
 
 ## RBP Sample Scripts
 
@@ -41,7 +41,7 @@ This tool doesn't _do_ any of these things, but it _allows_ you to do them:
 
 ## Features
 
-- Batch processing of Revit files (.rvt and .rfa files) using either a specific version of Revit or a version that matches the version of Revit the file was saved in. Currently supports processing files in Revit versions 2015 through 2022. (Of course the required version of Revit must be installed!)
+- Batch processing of Revit files (.rvt and .rfa files) using either a specific version of Revit or a version that matches the version of Revit the file was saved in. Currently supports processing files in Revit versions 2015 through 2027. (Of course the required version of Revit must be installed!)
 - Custom task scripts written in Python or Dynamo! Python scripts have full access to the Revit API. Dynamo scripts can of course do whatever Dynamo can do :)
 - Option to create a new Python task script at the click of a button that contains the minimal amount of code required for the custom task script to operate on an opened Revit file. The new task script can then easily be extended to do some useful work. It can even load and execute your existing functions in a C# DLL (see [Executing functions in a C# DLL](#executing-functions-in-a-c-dll)).
 - Option for custom pre- and post-processing task scripts. Useful if the overall batch processing task requires some additional setup / tear down work to be done.
@@ -62,7 +62,7 @@ This tool enables you to do things with Revit files on a very large scale. Becau
 
 ## Installer
 
-[Installer for Revit Batch Processor v1.11.0 beta](https://github.com/bvn-architecture/RevitBatchProcessor/releases/download/v1.11.0-beta/RevitBatchProcessorSetup_v1.11.0.exe)
+[Installer for Revit Batch Processor v1.13.1 beta](https://github.com/bvn-architecture/RevitBatchProcessor/releases/download/v1.13.1-beta/RevitBatchProcessorSetup_v1.13.1-beta.exe)
 
 The Revit Batch Processor (GUI) application will appear in the Start menu after the installation.
 
@@ -70,7 +70,7 @@ The Revit Batch Processor (GUI) application will appear in the Start menu after 
 
 Open the solution file RevitBatchProcessor.sln in Visual Studio 2017 or later and run Build Solution (F6).
 
-Revit addins will be automatically deployed to the Addins folder for each available Revit version [2015-2025]. e.g. %APPDATA%\Autodesk\Revit\Addins\2019
+Revit addins will be automatically deployed to the Addins folder for each available Revit version [2015-2026]. e.g. %APPDATA%\Autodesk\Revit\Addins\2019
 
 The BatchRvtGUI project is the GUI that drives the underlying engine (the BatchRvt project). Once built, run BatchRvtGUI.exe to start the Revit Batch Processor GUI.
 
@@ -78,9 +78,9 @@ When rebuilding, please make sure all Revit applications are closed before attem
 
 # Requirements
 
-- At least one version of Revit installed. Currently supports Revit versions 2015 through 2025.
+- At least one version of Revit installed. Currently supports Revit versions 2015 through 2026.
 - To build from source code, Visual Studio version 2017 or later.
-- If executing Dynamo scripts from the task script, Dynamo 1.3+ installed (currently supports Revit versions 2016 through 2025). NOTE: The Dynamo script MUST have been saved with the 'Automatic' Run mode. There **MUST BE EXACTLY ONE VERSION OF DYNAMO INSTALLED** for each version of Revit.
+- If executing Dynamo scripts from the task script, Dynamo 1.3+ installed (currently supports Revit versions 2016 through 2026). NOTE: The Dynamo script MUST have been saved with the 'Automatic' Run mode. There **MUST BE EXACTLY ONE VERSION OF DYNAMO INSTALLED** for each version of Revit.
 - If using an Excel file for the Revit File List, Microsoft Office / Excel installed.
 
 # License
@@ -113,6 +113,7 @@ Daniel Rumery [@DanRumery](https://github.com/DanRumery) (Original / Primary Aut
 - Nicklas Ostergaard [@NicklasOestergaard](https://github.com/NicklasOestergaard) (Upgraded support for Revit 2022)
 - Peter Smith [@punderscoresmithuk](https://github.com/punderscoresmithuk) (Upgraded support for Revit 2023)
 - Maciej Wypych [@maciejwypych](https://github.com/maciejwypych) (Upgraded support for Revit 2024 and more)
+- Rob Mintzes [@rgdt-bert](https://github.com/rgdt-bert) (Upgraded support for Revit 2027)
 
 # Usage
 
