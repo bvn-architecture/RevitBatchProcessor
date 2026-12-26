@@ -22,7 +22,7 @@ use crate::task::{OpenMode, Task, Then};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 /// How long processes left behind by BatchRvt may run before they are stopped.
-const LEFTOVER_GRACE: Duration = Duration::from_secs(10);
+const LEFTOVER_GRACE: Duration = Duration::from_secs(60);
 
 /// Read by `revit_process.py` and passed on to `Revit.exe`.
 pub const REVIT_ARGUMENTS_VARIABLE: &str = "BATCHRVT__REVIT_ARGUMENTS";
