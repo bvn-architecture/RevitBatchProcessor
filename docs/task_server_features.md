@@ -1,6 +1,7 @@
 # Task server features
 
 Status of the Rust task server in [`server/`](../server/README.md), as of 26 December 2026.
+The remaining steps are in [the plan](task_server_plan.md).
 The server is an addition: the existing RBP GUI and command line stay as they are.
 
 | Status | Meaning |

@@ -26,6 +26,11 @@ It builds the server, starts it, submits `progress_demo.py` for your model and o
 `-UpdateRbp` copies the updated `revit_process.py` into the RBP install, keeping a `.bak`.
 It is only needed for viewer mode. Add `-Licensed` on a machine with a licence.
 
+## Step 1 tests
+
+Checks the server against real Revit: see `step1/run-step1.ps1` and the
+[plan](../docs/task_server_plan.md).
+
 ## Server
 
 ```
