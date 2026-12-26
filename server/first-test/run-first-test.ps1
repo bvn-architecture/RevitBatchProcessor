@@ -6,6 +6,7 @@
 # Add -Licensed to start Revit normally instead of in viewer mode.
 param(
     [Parameter(Mandatory = $true)][string]$Model,
+    [int]$RevitVersion = 2026,
     [string]$RbpFolder = "$env:LOCALAPPDATA\RevitBatchProcessor",
     [switch]$UpdateRbp,
     [switch]$Licensed
@@ -59,9 +60,10 @@ if (-not $ready) { throw "The server did not answer." }
 
 $task = @{
     name     = "first-test"
+    revit_version = $RevitVersion
     files    = @{ list = @($Model) }
     scripts  = @(Join-Path $PSScriptRoot "progress_demo.py")
-    timeouts = @{ startup_s = 600; per_file_s = 300 }
+    timeouts = @{ startup_s = 600; per_file_s = 900 }
 } | ConvertTo-Json -Depth 5
 Invoke-RestMethod "$url/api/tasks" -Method Post -ContentType "application/json" -Body $task `
     -Headers @{ Authorization = "Bearer $token" } | Out-Null
