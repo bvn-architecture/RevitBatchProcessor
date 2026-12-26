@@ -36,21 +36,30 @@ Whether there will be a Revit licence. Without one, scripts are limited to what 
 
 ### Before starting
 
-- Close Revit. The tests check that it closes, and stop any Revit left over by a test.
+- Close Revit. The tests check that it closes.
 - Keep the machine set up as in [the server's requirements](../server/README.md#requirements-on-the-revit-machine).
 - Use a small model saved in Revit 2026. It is not saved by the tests.
 - For the workset tests, use a **copy** of a central model.
+- The other computer (the controller) needs SSH login turned on and a folder `rbp-logs`.
 - Do not click in Revit while a test runs.
 
 ### Run
 
-From `server\step1`:
+On the Revit machine, from `server\step1`, and leave the window open:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\run-step1.ps1 -Model C:\models\small.rvt -CentralModel C:\models\central-copy.rvt
+powershell -ExecutionPolicy Bypass -File .\connect.ps1 -Controller user@address -Model C:\models\small.rvt -CentralModel C:\models\central-copy.rvt
 ```
 
-`-Only cancel,restart` repeats some tests only. Results are saved to `data\results.txt`.
+On the controller, from `server/step1`:
+
+```
+python3 run_tests.py ~/rbp-logs/vm.json
+```
+
+`--only cancel,timeout` repeats some tests only. Results, reports and console output are saved
+in `~/rbp-logs/step1`. The `command` test is skipped unless `connect.ps1` has `-AllowCommands`,
+which lets the controller run any program on the Revit machine.
 
 ### Automatic checks
 
@@ -67,7 +76,6 @@ powershell -ExecutionPolicy Bypass -File .\run-step1.ps1 -Model C:\models\small.
 | `folder` | A folder is listed, leaving out the backup file |
 | `command` | A program supplies the file list |
 | `audit` | A file opens with audit |
-| `restart` | After the server is killed: Revit closes, the running task is interrupted, the queued one is kept |
 | `ws-close_all`, `ws-open_all` | The file opens; the result shows how many worksets are open |
 | `newlocal` | A new local is created. This may fail for a copied central or in viewer mode; the message says why |
 
@@ -78,4 +86,5 @@ powershell -ExecutionPolicy Bypass -File .\run-step1.ps1 -Model C:\models\small.
 | Status page shows the task, file, script and progress bar | They match what Revit is doing |
 | "Show console" button | Output appears and keeps up with the script |
 | "Cancel" button | The task stops and Revit disappears from Task Manager |
+| Press Ctrl-C in `connect.ps1` during a run, then start it again | Revit closes; that run shows as interrupted |
 | `ws-` results | `close_all` reports 0 open, `open_all` reports all open |

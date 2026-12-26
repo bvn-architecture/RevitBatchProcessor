@@ -393,6 +393,7 @@ fn interrupt(report: &mut Report) {
 pub fn router(server: Arc<Server>) -> Router {
     let api = Router::new()
         .route("/status", get(status))
+        .route("/host", get(host))
         .route("/tasks", post(submit))
         .route("/runs/{id}", get(run))
         .route("/runs/{id}/cancel", post(cancel))
@@ -424,6 +425,38 @@ async fn page() -> impl IntoResponse {
 
 async fn status(State(server): State<Arc<Server>>) -> Response {
     Json(server.status()).into_response()
+}
+
+/// What a remote client cannot otherwise see of this machine.
+#[derive(Serialize)]
+struct Host {
+    /// `null` if it cannot be told.
+    revit_processes: Option<usize>,
+}
+
+async fn host() -> Json<Host> {
+    Json(Host {
+        revit_processes: count_revit_processes().await,
+    })
+}
+
+#[cfg(windows)]
+async fn count_revit_processes() -> Option<usize> {
+    let output = tokio::process::Command::new("tasklist")
+        .args(["/FI", "IMAGENAME eq Revit.exe", "/FO", "CSV", "/NH"])
+        .output()
+        .await
+        .ok()?;
+    let listed = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|line| line.starts_with("\"Revit.exe\""))
+        .count();
+    output.status.success().then_some(listed)
+}
+
+#[cfg(not(windows))]
+async fn count_revit_processes() -> Option<usize> {
+    None
 }
 
 async fn submit(State(server): State<Arc<Server>>, Json(task): Json<Task>) -> Response {

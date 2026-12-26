@@ -28,7 +28,8 @@ It is only needed for viewer mode. Add `-Licensed` on a machine with a licence.
 
 ## Step 1 tests
 
-Checks the server against real Revit: see `step1/run-step1.ps1` and the
+Checks the server against real Revit, driven from another computer: `step1/connect.ps1` on the
+Revit machine, then `step1/run_tests.py` on the other one. See the
 [plan](../docs/task_server_plan.md).
 
 ## Server
@@ -56,6 +57,7 @@ Send `Authorization: Bearer <token>`.
 | `POST /api/tasks` | Queue a task (the format below, with absolute paths) |
 | `GET /api/status` | Running, queued and recent runs |
 | `GET /api/runs/{id}` | One run |
+| `GET /api/host` | How many Revit processes are running (Windows) |
 | `POST /api/runs/{id}/cancel` | Cancel it |
 | `GET /api/runs/{id}/files/{n}/console?from=` | Console output of file `n`, counting from 0 |
 
