@@ -7,6 +7,11 @@ Written 26 December 2026. Feature status is in [task_server_features.md](task_se
 Intake, queue, runner, status page and console view are built. One end-to-end run has worked:
 Revit 2026.1 in viewer mode, RBP v1.13.0-beta, one central file opened detached.
 
+Step 1, first run (26 December 2026): console, progress, two files, script error, abort, time
+limit, cancel, folder, audit and both workset tests passed. Retry failed through a fault in the
+test script, since fixed and waiting to be repeated. The script file list, new local, restart and
+status page checks have not been run.
+
 ## Steps
 
 | # | Step | What gets done | Requirements |
@@ -76,7 +81,7 @@ which lets the controller run any program on the Revit machine.
 | `folder` | A folder is listed, leaving out the backup file |
 | `command` | A program supplies the file list |
 | `audit` | A file opens with audit |
-| `ws-close_all`, `ws-open_all` | The file opens; the result shows how many worksets are open |
+| `ws_close_all`, `ws_open_all` | The file opens; the result shows how many worksets are open |
 | `newlocal` | A new local is created. This may fail for a copied central or in viewer mode; the message says why |
 
 ### Checks by hand
@@ -87,4 +92,4 @@ which lets the controller run any program on the Revit machine.
 | "Show console" button | Output appears and keeps up with the script |
 | "Cancel" button | The task stops and Revit disappears from Task Manager |
 | Press Ctrl-C in `connect.ps1` during a run, then start it again | Revit closes; that run shows as interrupted |
-| `ws-` results | `close_all` reports 0 open, `open_all` reports all open |
+| `ws_` results | `close_all` reports 0 open, `open_all` reports all open |

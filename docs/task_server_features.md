@@ -19,10 +19,10 @@ one central file opened detached with worksets closed.
 |---|---|---|
 | Task description in JSON, with validation | Done | Unknown settings are rejected |
 | Files from a fixed list | Done | |
-| Files from a folder | Done | `.rvt` and `.rfa`, optionally with subfolders; numbered backups left out |
+| Files from a folder | Done | `.rvt` and `.rfa`, optionally with subfolders; numbered backups left out (seen with Revit) |
 | Files from a script or program | Done | Over the API only with `--allow-commands` |
-| Several scripts per file | Done | The first failure stops the rest for that file |
-| Open options: detach or new local, worksets, audit | In progress | Detach with worksets closed works with Revit; the other options are unchecked |
+| Several scripts per file | Done | The first failure stops the rest for that file (seen with Revit) |
+| Open options: detach or new local, worksets, audit | In progress | Detach, open or close all worksets and audit seen with Revit; new local and last viewed are unchecked |
 | Choose the Revit version | In progress | Passed to `BatchRvt`, not yet checked |
 
 ## Running and failure handling
@@ -31,11 +31,11 @@ one central file opened detached with worksets closed.
 |---|---|---|
 | One `BatchRvt` process per file | Done | |
 | Wrapper script which records each file's outcome | Done | Success and script error seen with Revit (IronPython 2.7) |
-| Startup, per-file and whole-task time limits | Done | |
-| Stop Revit together with `BatchRvt` on timeout or cancel | In progress | Not yet confirmed on Windows. Also stops processes left behind 60 s after `BatchRvt` exits (untested) |
-| Retries (off by default) | Done | |
-| Continue or abort the task after a failure | Done | |
-| Cancel a running or queued task | Done | |
+| Startup, per-file and whole-task time limits | Done | Per-file limit seen with Revit |
+| Stop Revit together with `BatchRvt` on timeout or cancel | Done | Seen with Revit. Processes left behind are stopped 60 s after `BatchRvt` exits |
+| Retries (off by default) | Done | A second attempt was made with Revit; the step 1 check needs repeating |
+| Continue or abort the task after a failure | Done | Abort seen with Revit |
+| Cancel a running or queued task | Done | Running task seen with Revit |
 | Report saved for each run | Done | |
 | Notify on failure (command or webhook) | Not started | |
 | Pre- and post-task scripts | Not started | |
@@ -44,7 +44,7 @@ one central file opened detached with worksets closed.
 
 | Feature | Status | Notes |
 |---|---|---|
-| HTTP API: submit, status, cancel, console | Done | |
+| HTTP API: submit, status, cancel, console | Done | All seen with Revit, from another computer |
 | Queue, one task at a time | Done | |
 | Keep queue and history across restarts | Done | Stored as files; an interrupted run is not restarted |
 | Access token, local connections by default | Done | |
@@ -58,7 +58,7 @@ one central file opened detached with worksets closed.
 |---|---|---|
 | Running task, current file and script | Done | Seen with Revit |
 | Progress bar from script output (`label: 3 of 12`) | Done | Seen with Revit |
-| Console output on request | In progress | As above |
+| Console output on request | In progress | Read through the API with Revit; the page button is unchecked |
 | Queue, recent runs and cancel buttons | In progress | Page not yet viewed in a browser |
 
 ## Revit, testing and delivery
