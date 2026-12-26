@@ -49,7 +49,7 @@ $copy = Join-Path $files "second.rvt"
 Copy-Item $Model $copy -Force
 Copy-Item $Model (Join-Path $folder "one.rvt") -Force
 Copy-Item $Model (Join-Path $folder "one.0001.rvt") -Force
-Remove-Item (Join-Path ([IO.Path]::GetTempPath()) "rbp-step1-fail-once.txt") -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $env:LOCALAPPDATA "rbp-step1-fail-once.txt") -ErrorAction SilentlyContinue
 
 $arguments = "--batchrvt `"$batchRvt`" --scripts `"$scripts`" --data `"$data`" --listen 127.0.0.1:$Port"
 if (-not $Licensed) { $arguments += " --viewer" }
