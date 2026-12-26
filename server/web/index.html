@@ -95,6 +95,12 @@ document.getElementById("console-close").onclick = () => {
   document.getElementById("console").hidden = true;
 };
 
+// Says why there is no output, so the box is never just blank.
+function consoleNote(text) {
+  watching.note = true;
+  document.getElementById("console-text").textContent = text;
+}
+
 let reading = false;
 async function readConsole() {
   if (!watching || reading) return;
@@ -107,16 +113,23 @@ async function readConsole() {
     if (response.ok) {
       const chunk = await response.json();
       if (watching === target) {
+        const first = target.next === null;
         target.next = chunk.next;
         const box = document.getElementById("console-text");
         // Keep following the end, unless the reader has scrolled up.
         const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-        if (chunk.text) box.textContent = (box.textContent + chunk.text).slice(-CONSOLE_LIMIT);
+        if (first) box.textContent = "";
+        if (first && !chunk.text) consoleNote(`The console log is empty (file ${target.index + 1} of run ${target.id}).`);
+        if (chunk.text) box.textContent = (target.note ? "" : box.textContent) + chunk.text;
+        if (chunk.text) target.note = false;
+        if (box.textContent.length > CONSOLE_LIMIT) box.textContent = box.textContent.slice(-CONSOLE_LIMIT);
         if (atEnd) box.scrollTop = box.scrollHeight;
       }
+    } else if (watching === target && target.next === null) {
+      consoleNote(`Could not read the console: the server answered ${response.status}.`);
     }
   } catch (error) {
-    // The status request reports that the server cannot be reached.
+    if (watching === target && target.next === null) consoleNote("Could not read the console: " + error.message);
   } finally {
     reading = false;
   }
