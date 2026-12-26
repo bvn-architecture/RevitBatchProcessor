@@ -20,7 +20,7 @@ one central file opened detached with worksets closed.
 | Task description in JSON, with validation | Done | Unknown settings are rejected |
 | Files from a fixed list | Done | |
 | Files from a folder | Done | `.rvt` and `.rfa`, optionally with subfolders; numbered backups left out (seen with Revit) |
-| Files from a script or program | Done | Over the API only with `--allow-commands` |
+| Files from a script or program | Done | Over the API only with `--allow-commands` (seen with Revit) |
 | Several scripts per file | Done | The first failure stops the rest for that file (seen with Revit) |
 | Open options: detach or new local, worksets, audit | In progress | Detach, open or close all worksets and audit seen with Revit; new local and last viewed are unchecked |
 | Choose the Revit version | In progress | Passed to `BatchRvt`, not yet checked |
