@@ -1,2 +1,4 @@
 /target
 /runs
+# Rust programs live here; the repo root ignores every bin/ folder.
+!/src/bin/
