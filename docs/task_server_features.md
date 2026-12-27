@@ -54,6 +54,21 @@ one central file opened detached with worksets closed.
 | Parallel Revit sessions with a start delay | Not started | |
 | Scheduled and recurring tasks | Not started | |
 
+## Projects and tasks
+
+| Feature | Status | Notes |
+|---|---|---|
+| Server settings file | In progress | Not yet used on Windows |
+| Projects and task templates, checked before starting | In progress | |
+| Script library: Revit version folders, a copy for each run | In progress | |
+| `rbp` module and an output folder per run | In progress | |
+| File lists from scripts | In progress | |
+| Run a project's task from the page or `vm.py` | In progress | |
+| Run again, or only the unsuccessful files | In progress | |
+| Watch from the local network without the token | In progress | Refuses outside addresses |
+| MCP server | Not started | |
+| Chains of tasks | Not started | |
+
 ## Front end
 
 | Feature | Status | Notes |

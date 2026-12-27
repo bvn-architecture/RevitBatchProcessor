@@ -1,6 +1,7 @@
 # Projects and tasks: outline
 
-Written 27 December 2026. A proposal: nothing here is built yet.
+Written 27 December 2026. Stage 1 (features 1 to 11) is built and not yet proven on Windows; see
+[the features](task_server_features.md) and [the server README](../server/README.md).
 It supports Revit 2026 onwards only, and assumes scripts are updated to work within the server.
 
 ## Problem

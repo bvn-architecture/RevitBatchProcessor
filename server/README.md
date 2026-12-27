@@ -37,21 +37,78 @@ Revit machine, then `step1/run_tests.py` on the other one. See the
 Real scripts from SampleCodeRevitBatchProcessor, with `step2/connect.ps1` and
 `step2/run_tests.py`. See the [plan](../docs/task_server_plan.md#step-2-real-scripts).
 
+## Projects and tasks
+
+A **project** says what is particular to it; a **task** says what to do and holds no project
+paths. A run is one task on one project, started from the web page or with `vm.py run`.
+
+A project is a file in the `projects` folder; its name is the file name:
+
+```json
+{
+  "revit_version": 2026,
+  "root": "D:\\Projects\\House",
+  "files": {
+    "models": { "list": ["01_Revit\\Architecture.rvt"] },
+    "families": { "folder": { "path": "Library", "recursive": true } }
+  },
+  "values": { "nwc_view_prefix": "NWC" },
+  "tasks": ["export-nwc", "family-report"]
+}
+```
+
+A file set can also be `{ "script": "family_report/select_families.py" }`. Relative paths start
+at `root`. Output goes in `<root>\_Output\<task>\<date_time>`, or under `output` if given.
+
+A task is a file in the script library's `_tasks` folder:
+
+```json
+{
+  "uses_files": "models",
+  "needs_values": ["nwc_view_prefix"],
+  "scripts": ["export/export_nwc_ifc.py"],
+  "after": [],
+  "open": { "worksets": "open_all" }
+}
+```
+
+`scripts`, `after` and file list scripts are relative to the library. `export/2027/x.py` is used
+instead of `export/x.py` for Revit 2027. Each run copies the scripts' folders and runs the
+copies, and records the library's git commit, so a script can only import from its own folder
+and the shared libraries. Scripts get the run's details with `import rbp`:
+
+```python
+rbp.output_folder, rbp.project_root, rbp.value("name", default), rbp.set_files(paths)
+```
+
+## Settings file
+
+`rbp-server --config server.json`; see [the example](remote/server.example.json). Relative
+paths start in the file's folder. `library` and `projects` turn projects on; `libraries` names
+shared library folders for each Revit version.
+
+With `open_view`, any machine on the local network can read status, projects and console output
+without the token. Starting and cancelling still need it. Addresses outside the local network
+are refused, as are requests made to a host name other than the machine's own (add others to
+`hosts`). There is no TLS.
+
 ## Starting and stopping from another computer
 
 For a Revit machine reached over SSH (Windows' OpenSSH Server, with a key). On the Revit
 machine, once, from `server\remote`:
 
 ```
-powershell -ExecutionPolicy Bypass -File setup-task.ps1 -SampleRepo <sample repo> -Model <model.rvt>
+powershell -ExecutionPolicy Bypass -File setup-task.ps1 -Settings C:\rbp\server.json -Lan
 ```
 
 It registers the scheduled task `rbp-task-server`, which starts the server in the logged-on
-desktop (`-AtLogon` also starts it at logon). It currently runs the step 2 setup. Then, on the
-other computer, from `server/remote`:
+desktop (`-AtLogon` also starts it at logon). `-Lan` opens the port to the local subnet on
+private and domain networks, and needs administrator rights. Then, on the other computer:
 
 ```
-python3 vm.py user@host up       # pull, build, (re)start, open a tunnel to port 8741
+python3 vm.py user@host up                      # pull, build, (re)start, open a tunnel
+python3 vm.py user@host projects
+python3 vm.py user@host run <project> <task>
 python3 vm.py user@host status
 python3 vm.py user@host down
 ```
@@ -89,6 +146,10 @@ Send `Authorization: Bearer <token>`.
 | `POST /api/runs/{id}/cancel` | Cancel it |
 | `GET /api/runs/{id}/files/{n}/console?from=` | Console output of file `n`, counting from 0 |
 | `GET /api/runs/{id}/after/console?from=` | Output of the `after` scripts |
+| `GET /api/runs/{id}/list/console?from=` | Output of a file list script |
+| `GET /api/projects` | Projects and their tasks, with what is wrong with any of them |
+| `POST /api/projects/{project}/tasks/{task}/run` | Queue a project's task |
+| `POST /api/runs/{id}/again` | Repeat a run; `{"failed_only": true}` for its unsuccessful files |
 
 ## Reporting progress from a script
 
