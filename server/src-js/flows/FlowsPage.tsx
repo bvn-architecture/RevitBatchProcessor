@@ -1,20 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { get, message, projectUrl, send } from "../ui/api";
+import { message, projectUrl, read, send } from "../ui/api";
 import { PageTitle } from "../ui/PageTitle";
 import { BlockList } from "./BlockList";
 import { type Block, changed, type Check, type Flow, insert, move, saved, type Step } from "./model";
 import { StepCard } from "./StepCard";
 import "./style.css";
-
-async function read<T>(url: string): Promise<T> {
-  const response = await get(url);
-  if (response.status === 401) {
-    throw new Error("Open the address the server printed when it started, or press Check to give the token.");
-  }
-  if (!response.ok) throw new Error((await response.text()) || "The server answered " + response.status);
-  return (await response.json()) as T;
-}
 
 interface Lists {
   blocks: Block[];
@@ -159,6 +150,7 @@ export function FlowsPage() {
             {projects.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
           </select>
         </label>
+        {project && <a href={`/settings?project=${encodeURIComponent(project)}`}>Its settings</a>}
       </div>
       <div className="columns">
         <BlockList blocks={blocks} steps={steps} add={(task) => add(task, steps.length)} />

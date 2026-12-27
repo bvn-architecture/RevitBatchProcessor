@@ -8,6 +8,7 @@ button, input, select { font: inherit; }
 summary { cursor: pointer; }
 .card { border: 1px solid var(--line); border-radius: 8px; }
 .row { display: flex; justify-content: space-between; gap: 1rem; }
+.bar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .75rem 0; }
 .soft { color: var(--soft); }
 .path { overflow-wrap: anywhere; }
 .bad { color: var(--bad); }

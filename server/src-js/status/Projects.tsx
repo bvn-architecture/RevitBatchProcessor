@@ -74,7 +74,10 @@ export function ProjectRow(props: Props) {
       <div className="row">
         <strong>{project.name}</strong>
         <span className="soft path">{project.root ? `Revit ${project.revit_version} · ${project.root}` : ""}</span>
-        {!project.error && <button onClick={startSession}>Live session…</button>}
+        <span>
+          <a href={`/settings?project=${encodeURIComponent(project.name)}`}>Settings</a>{" "}
+          {!project.error && <button onClick={startSession}>Live session…</button>}
+        </span>
       </div>
       {project.error && <pre className="error">{project.error}</pre>}
       <ul>

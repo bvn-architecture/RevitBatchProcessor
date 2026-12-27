@@ -757,3 +757,55 @@ async fn a_gathering_step_hands_its_files_to_later_steps() {
     let processed = finished(&app, created["ids"][1].as_str().unwrap()).await;
     assert_eq!(processed["state"], "nothing_to_do", "{processed}");
 }
+
+#[tokio::test]
+async fn project_settings_are_read_checked_and_saved() {
+    let folder = setup();
+    let server = open(folder.path(), false);
+    let app = router(server.clone());
+
+    let url = "/api/projects/house/settings";
+    let (status, read) = Call::new("GET", url).send(&app).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(read["project"]["values"]["prefix"], "NWC");
+    // a task which the project lists but the library lacks
+    let problems = read["problems"].to_string();
+    assert!(problems.contains("task missing"), "{problems}");
+
+    let mut project = read["project"].clone();
+    project["tasks"] = json!(["export"]);
+    project["values"] = json!({});
+    let body = json!({"project": project, "revision": read["revision"]});
+    let (status, saved) = put(&app, url, body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert!(saved["problems"].to_string().contains("prefix"), "{saved}");
+    assert!(folder.path().join("projects/house.json.bak").is_file());
+    // the file has moved on since `body` was read
+    assert_eq!(put(&app, url, body).await.0, StatusCode::CONFLICT);
+    let taken = json!({"project": project});
+    assert_eq!(put(&app, url, taken.clone()).await.0, StatusCode::CONFLICT);
+
+    let new = "/api/projects/new one/settings".replace(' ', "%20");
+    assert_eq!(put(&app, &new, taken).await.0, StatusCode::OK);
+    let (_, projects) = Call::new("GET", "/api/projects").send(&app).await;
+    assert!(projects.to_string().contains("new one"), "{projects}");
+
+    for (name, change) in [
+        ("old", json!({"revit_version": 2025})),
+        ("relative", json!({"root": "somewhere"})),
+        ("a.b", json!({})),
+        ("extra", json!({"unknown": 1})),
+    ] {
+        let mut wrong = project.clone();
+        for (key, value) in change.as_object().unwrap() {
+            wrong[key] = value.clone();
+        }
+        let url = format!("/api/projects/{name}/settings");
+        let (status, _) = put(&app, &url, json!({ "project": wrong })).await;
+        assert!(status.is_client_error(), "{name}: {status}");
+    }
+
+    let (_, scripts) = Call::new("GET", "/api/library/scripts").send(&app).await;
+    let scripts = scripts.to_string();
+    assert!(scripts.contains("export/export.py"), "{scripts}");
+}

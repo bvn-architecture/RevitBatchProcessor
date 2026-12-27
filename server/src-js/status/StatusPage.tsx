@@ -42,7 +42,7 @@ export function StatusPage() {
       {session && <Session run={session} act={act} started={sessionScriptSent} />}
       {projects && (
         <section>
-          <h2>Projects</h2>
+          <div className="row"><h2>Projects</h2><a href="/settings">Project settings</a></div>
           <ul>
             {projects.length
               ? projects.map((p) => <ProjectRow key={p.name} project={p} busy={busy} act={act} />)

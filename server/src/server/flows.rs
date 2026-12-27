@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::settings::plain_name;
 use super::Server;
 use crate::project::{Flow, Setting, Step};
 use crate::provider;
@@ -93,20 +94,6 @@ fn names_in(folder: &Path) -> Vec<String> {
     names
 }
 
-/// A name which is safe as a file name.
-fn flow_name(name: &str) -> Result<(), Failure> {
-    let plain = !name.trim().is_empty()
-        && name.len() <= 60
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_- ".contains(c));
-    plain.then_some(()).ok_or_else(|| {
-        bad(format!(
-            "a flow's name has letters, digits, spaces, `_` and `-`: {name}"
-        ))
-    })
-}
-
 impl Server {
     fn blocks(&self) -> Result<Vec<Block>, Failure> {
         let catalogue = self.catalogue()?;
@@ -146,7 +133,7 @@ impl Server {
 
     /// The flow of this name: one saved on the page, else a chain of the library.
     fn flow(&self, name: &str) -> Result<(Flow, bool), Failure> {
-        flow_name(name)?;
+        plain_name("a flow", name)?;
         let catalogue = self.catalogue()?;
         if catalogue.flows.join(format!("{name}.json")).is_file() {
             return Ok((catalogue.flow(name).map_err(bad)?, true));
@@ -181,7 +168,7 @@ impl Server {
     }
 
     fn save_flow(&self, name: &str, flow: &Flow) -> Result<(), Failure> {
-        flow_name(name)?;
+        plain_name("a flow", name)?;
         let catalogue = self.catalogue()?;
         if catalogue.chains.join(format!("{name}.json")).is_file() {
             return Err((
@@ -200,7 +187,7 @@ impl Server {
     }
 
     fn delete_flow(&self, name: &str) -> Result<(), Failure> {
-        flow_name(name)?;
+        plain_name("a flow", name)?;
         let file = self.catalogue()?.flows.join(format!("{name}.json"));
         std::fs::remove_file(file)
             .map_err(|_| (StatusCode::NOT_FOUND, "no saved flow of that name".into()))

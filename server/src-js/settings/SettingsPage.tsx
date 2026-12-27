@@ -1,0 +1,176 @@
+import { useCallback, useEffect, useState } from "react";
+
+import { message, projectUrl, read, send } from "../ui/api";
+import { PageTitle } from "../ui/PageTitle";
+import { openAll } from "./Block";
+import { type Chain, emptyForm, type Form, missing, mistake, type Project, type Task, toForm, toProject } from "./model";
+import { ChainsSection, FilesSection, ProjectSection, TasksSection, ValuesSection } from "./sections";
+import "./style.css";
+
+interface Answer {
+  project: Project;
+  revision: string;
+  problems: string[];
+}
+
+interface Options {
+  projects: { name: string; error?: string | null }[];
+  tasks: Task[];
+  chains: Chain[];
+  scripts: string[];
+}
+
+interface Editing {
+  /** null for a new project, whose name is not settled yet. */
+  name: string | null;
+  revision: string | null;
+  form: Form;
+  problems: string[];
+  /** The form as it was loaded or saved, to tell whether it has been changed. */
+  kept: string;
+}
+
+const NONE: Options = { projects: [], tasks: [], chains: [], scripts: [] };
+
+const loaded = (name: string, answer: Answer): Editing => {
+  const form = toForm(answer.project);
+  return { name, revision: answer.revision, form, problems: answer.problems, kept: JSON.stringify(form) };
+};
+
+const showInAddress = (name: string | null) =>
+  history.replaceState(null, "", name ? `/settings?project=${encodeURIComponent(name)}` : "/settings");
+
+export function SettingsPage() {
+  const [options, setOptions] = useState<Options>(NONE);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [newName, setNewName] = useState("");
+  const [problem, setProblem] = useState("");
+  const [result, setResult] = useState({ text: "", good: true });
+
+  const changed = !!editing && JSON.stringify(editing.form) !== editing.kept;
+
+  const loadOptions = useCallback(async () => {
+    try {
+      const [projects, tasks, flows, scripts] = await Promise.all([
+        read<Options["projects"]>("/api/projects"), read<Task[]>("/api/blocks"),
+        read<(Chain & { saved: boolean; steps: { task: string }[] })[]>("/api/flows"),
+        read<string[]>("/api/library/scripts")]);
+      // a project lists the library's chains, not the flows saved on the page
+      const chains = flows.filter((f) => !f.saved).map((f) => ({ name: f.name, tasks: f.steps.map((s) => s.task) }));
+      setOptions({ projects, tasks, chains, scripts });
+      setProblem("");
+    } catch (error) {
+      setProblem(message(error));
+    }
+  }, []);
+
+  const open = useCallback(async (name: string) => {
+    try {
+      const answer = await read<Answer>(`${projectUrl(name)}/settings`);
+      setEditing(loaded(name, answer));
+      setResult({ text: "", good: true });
+      showInAddress(name);
+      setProblem("");
+    } catch (error) {
+      setProblem(message(error));
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadOptions();
+    const asked = new URLSearchParams(location.search).get("project");
+    if (asked) void open(asked);
+  }, [loadOptions, open]);
+
+  useEffect(() => {
+    if (!changed) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, [changed]);
+
+  const mayLeave = () => !changed || confirm("Leave without saving the changes?");
+
+  const startNew = () => {
+    if (!mayLeave()) return;
+    const form = emptyForm();
+    setEditing({ name: null, revision: null, form, problems: [], kept: JSON.stringify(form) });
+    setNewName("");
+    setResult({ text: "", good: true });
+    showInAddress(null);
+  };
+
+  const change = (part: Partial<Form>) => {
+    setEditing((now) => now && { ...now, form: { ...now.form, ...part } });
+    setResult({ text: "", good: true });
+  };
+
+  const save = async () => {
+    if (!editing) return;
+    const name = editing.name ?? newName.trim();
+    const wrong = !name ? "Give the project a name." : mistake(editing.form);
+    if (wrong) return setResult({ text: wrong, good: false });
+    const body = { project: toProject(editing.form), ...(editing.revision ? { revision: editing.revision } : {}) };
+    const sent = await send("PUT", `${projectUrl(name)}/settings`, body);
+    if (!sent) return;
+    if (!sent.ok) return setResult({ text: sent.error, good: false });
+    const answer = (await sent.response.json()) as Answer;
+    setEditing(loaded(name, answer));
+    setResult({ text: "Saved.", good: true });
+    showInAddress(name);
+    void loadOptions();
+  };
+
+  const lacking = editing ? missing(editing.form, options.tasks, options.chains) : { files: [], values: [] };
+  const warning = (kind: "task" | "chain") => editing?.problems.filter((p) => p.startsWith(kind + " ")).join("\n") || undefined;
+
+  return (
+    <div className="page settings-page">
+      <PageTitle title="Project settings" href="/" link="Status and runs" />
+      <p className="bad" role="alert">{problem}</p>
+      <div className="columns">
+        <nav>
+          <h2>Projects</h2>
+          <ul>
+            {options.projects.map((p) => (
+              <li key={p.name}>
+                <button type="button" aria-current={editing?.name === p.name} className={p.error ? "bad" : ""}
+                        title={p.error ?? undefined}
+                        onClick={() => { if (mayLeave()) void open(p.name); }}>{p.name}</button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={startNew}>+ new project</button>
+        </nav>
+        {!editing ? <p className="soft">Choose a project, or make a new one.</p> : (
+          <form autoComplete="off" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+            {editing.name
+              ? <h2 className="name">{editing.name}</h2>
+              : <label className="name">Name <input maxLength={60} value={newName}
+                                                    onChange={(e) => setNewName(e.target.value)} /></label>}
+            {!!editing.problems.length && (
+              <ul className="problems bad">{editing.problems.map((p) => <li key={p} className="path">{p}</li>)}</ul>
+            )}
+            <div className="bar">
+              <button type="button" onClick={() => openAll(true)}>Expand all</button>
+              <button type="button" onClick={() => openAll(false)}>Collapse all</button>
+            </div>
+            {/* keyed by project, so that which sections are open does not carry over */}
+            <div key={editing.name ?? ""}>
+              <ProjectSection form={editing.form} change={change} />
+              <FilesSection form={editing.form} change={change} scripts={options.scripts} wanted={lacking.files} />
+              <ValuesSection form={editing.form} change={change} wanted={lacking.values} />
+              <TasksSection form={editing.form} change={change} tasks={options.tasks} warn={warning("task")} />
+              <ChainsSection form={editing.form} change={change} chains={options.chains} warn={warning("chain")} />
+            </div>
+            <div className="bar">
+              <button type="submit">Save</button>
+              {changed && <span className="soft">Not saved yet.</span>}
+              <span role="status" className={result.good ? "good" : "bad"}>{result.text}</span>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

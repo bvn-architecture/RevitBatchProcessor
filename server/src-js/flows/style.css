@@ -1,6 +1,5 @@
 .flows-page { max-width: 62rem; }
 .flows-page h2 { margin: 0 0 .5rem; }
-.flows-page .bar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .75rem 0; }
 .flows-page .columns { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
 #blocks-column { flex: 1 1 14rem; }
 #flow-column { flex: 3 1 26rem; }

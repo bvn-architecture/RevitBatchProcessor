@@ -1,6 +1,6 @@
 # Flow builder: outline
 
-Written 27 December 2026. Stage 1 is built; see [the server README](../server/README.md). Flows run one step after another.
+Written 27 December 2026. Stages 1 and 2 are built; see [the server README](../server/README.md). Flows run one step after another.
 
 ## Aim
 

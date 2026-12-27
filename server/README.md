@@ -82,6 +82,12 @@ rbp.output_folder, rbp.project_root, rbp.value("name", default), rbp.set_files(p
 rbp.output_of("task")
 ```
 
+**Settings page.** `/settings` edits a project's file or makes a new one, in sections for the
+folders, file sets, values, tasks and chains. A file set or value which a chosen task needs and
+the project lacks can be added where it is pointed out. Saving needs the token. The file is
+rewritten, and the one before is kept as `<name>.json.bak`; if it was changed by someone else
+since it was opened, the save is refused. Projects are not deleted or renamed from the page.
+
 ## Chains
 
 A chain is a file in the library's `_chains` folder: `{ "tasks": ["family-report",
@@ -241,6 +247,9 @@ Send `Authorization: Bearer <token>`.
 | `PUT`, `DELETE /api/flows/{name}` | Save or delete a flow: `{"steps": [{"task": "name"}]}` |
 | `POST /api/flow-check` | `{"project": "name", "steps": [...]}`: what would stop it |
 | `POST /api/projects/{project}/flows/{name}/run` | Run one; `{"skip": ["task"]}` leaves steps out |
+| `GET /api/projects/{project}/settings` | A project's file, its `revision`, and the `problems` of its tasks |
+| `PUT /api/projects/{project}/settings` | Save it: `{"project": {…}, "revision": "…"}`, without `revision` for a new one |
+| `GET /api/library/scripts` | The library's scripts |
 | `POST /api/runs/{id}/again` | Repeat a run; `{"failed_only": true}` for its unsuccessful files |
 
 ## Reporting progress from a script

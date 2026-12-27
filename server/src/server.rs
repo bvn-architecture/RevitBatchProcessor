@@ -22,6 +22,7 @@ mod http;
 mod projects;
 mod queue;
 mod session;
+mod settings;
 mod views;
 
 pub use http::router;
@@ -60,6 +61,8 @@ pub struct Server {
     wake: Notify,
     /// Held while a session is started, so that there is only one.
     starting: Mutex<()>,
+    /// Held while a project file is saved, so that two saves cannot both find it unchanged.
+    saving: Mutex<()>,
     shutdown: CancellationToken,
 }
 
@@ -120,6 +123,7 @@ impl Server {
             runs: Mutex::new(runs),
             wake: Notify::new(),
             starting: Mutex::new(()),
+            saving: Mutex::new(()),
             shutdown: CancellationToken::new(),
         }))
     }

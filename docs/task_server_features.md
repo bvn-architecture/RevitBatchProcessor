@@ -78,7 +78,7 @@ one central file opened detached with worksets closed.
 | Gather block: list files for later steps of a flow | Done | Flow run with Revit: gather families, then the report |
 | Console in sections: start up, each file, shut down; errors marked; copes with cut off and running logs | Done | Tested on real VM logs and a simulated browser |
 | All sample flows as task blocks | In progress | Load on the VM; blocks which save or sync need a licensed Revit |
-| Create and edit projects in the page | Not started | |
+| Create and edit projects in the page | Done | |
 | Make a new block from a script | Not started | |
 
 ## Front end

@@ -19,6 +19,16 @@ const authorization = (): Record<string, string> => {
 
 export const get = (url: string): Promise<Response> => fetch(url, { headers: authorization() });
 
+/** What the server holds, or an error which says what to tell the person. */
+export async function read<T>(url: string): Promise<T> {
+  const response = await get(url);
+  if (response.status === 401) {
+    throw new Error("Open the address the server printed when it started, to give the access token.");
+  }
+  if (!response.ok) throw new Error((await response.text()) || "The server answered " + response.status);
+  return (await response.json()) as T;
+}
+
 /** The answer, or what to tell the person. */
 export type Sent = { ok: true; response: Response } | { ok: false; error: string };
 

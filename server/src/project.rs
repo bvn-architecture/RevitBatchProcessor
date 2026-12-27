@@ -19,26 +19,26 @@ mod read;
 /// The oldest Revit supported.
 pub const OLDEST_REVIT: u16 = 2026;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Project {
     pub revit_version: u16,
     /// Relative paths in the project start here.
     pub root: PathBuf,
     /// Named sets of files, e.g. `models` and `families`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, FileSet>,
     /// Where output goes. Defaults to `_Output` in the root.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<PathBuf>,
     /// Handed to scripts, e.g. a view name prefix.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<String, String>,
     /// The task templates which apply to this project.
     #[serde(default)]
     pub tasks: Vec<String>,
     /// The chains which apply to this project.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chains: Vec<String>,
 }
 
@@ -111,7 +111,7 @@ pub struct Chain {
 }
 
 /// As [`FileSource`], without arbitrary programs: a script comes from the library.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FileSet {
     List(Vec<PathBuf>),

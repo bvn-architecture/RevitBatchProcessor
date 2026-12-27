@@ -12,7 +12,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
 use super::views::Filter;
-use super::{console, flows, session, Server};
+use super::{console, flows, session, settings, Server};
 use crate::host;
 use crate::network;
 use crate::task::Task;
@@ -37,10 +37,12 @@ pub fn router(server: Arc<Server>) -> Router {
         .merge(console::routes())
         .merge(session::routes())
         .merge(flows::routes())
+        .merge(settings::routes())
         .route_layer(middleware::from_fn_with_state(server.clone(), authorise));
     Router::new()
         .route("/", get(page))
         .route("/flows", get(page))
+        .route("/settings", get(page))
         .route("/app.js", get(app_js))
         .route("/app.css", get(app_css))
         .nest("/api", api)
