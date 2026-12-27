@@ -105,8 +105,8 @@ must be able to write their output side by side.
 
 ## Live session
 
-For trying and debugging scripts: Revit opens one file of a project, detached, and waits. Scripts
-are sent to it and run one after another, without opening the model again.
+For trying and debugging scripts: Revit opens one file of a project, detached and with all
+worksets, and waits. Scripts are sent to it and run one after another, without opening the model again.
 
 ```
 python3 vm.py user@host session start house 01_Revit\\Model.rvt

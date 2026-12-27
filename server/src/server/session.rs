@@ -16,7 +16,7 @@ use super::{Entry, Server};
 use crate::context;
 use crate::project::is_inside;
 use crate::report::RunState;
-use crate::task::{FileSource, Live, OpenOptions};
+use crate::task::{FileSource, Live, OpenOptions, Worksets};
 
 /// The server's script which waits for requests; it lives beside the wrapper.
 const LOOP_SCRIPT: &str = "session_loop.py";
@@ -214,7 +214,10 @@ impl Server {
             .catalogue()?
             .compose_session(project, Path::new(&start.file), loop_script, live)
             .map_err(|e| bad(format!("{e:#}")))?;
-        task.open = start.open;
+        task.open = start.open.unwrap_or(OpenOptions {
+            worksets: Worksets::OpenAll,
+            ..OpenOptions::default()
+        });
         task.python_path.push(scripts);
         // one at a time: it has the server until it ends
         let _starting = self.starting.lock().unwrap();
@@ -335,8 +338,8 @@ impl Server {
 struct Start {
     /// Relative to the project's root.
     file: String,
-    #[serde(default)]
-    open: OpenOptions,
+    /// All worksets are opened if absent, so that a script under test sees the whole model.
+    open: Option<OpenOptions>,
     idle_minutes: Option<u64>,
     request_seconds: Option<u64>,
 }
