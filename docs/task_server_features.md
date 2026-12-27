@@ -38,9 +38,9 @@ one central file opened detached with worksets closed.
 | Cancel a running or queued task | Done | Running task seen with Revit |
 | Report saved for each run | Done | |
 | Notify on failure (command or webhook) | Not started | |
-| Scripts after a task, outside Revit (`after`) | In progress | For combining reports; not yet run on Windows |
+| Scripts after a task, outside Revit (`after`) | Done | Family report combining seen with Revit, using IronPython |
 | Scripts before a task | Not started | |
-| Extra search folders for scripts (`python_path`) | In progress | For shared libraries such as duHast; not yet run with Revit |
+| Extra search folders for scripts (`python_path`) | Done | For shared libraries such as duHast (seen with Revit) |
 
 ## Server
 

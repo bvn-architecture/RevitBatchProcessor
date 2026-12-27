@@ -92,12 +92,13 @@ class Tests(step1.Tests):
             )
         )
         self.succeeded(run)
-        flagged = [
-            file["path"]
-            for number, file in enumerate(run["files"])
-            if "status: False" in self.console(run["id"], number)
-        ]
-        check(not flagged, "a data processor reported status False for: " + ", ".join(flagged))
+        # a data processor which fails only prints it, so the file still succeeds
+        flagged = []
+        for number, file in enumerate(run["files"]):
+            text = self.console(run["id"], number)
+            if "status: False" in text or "[EXCEPTION]" in text:
+                flagged.append(file["path"].split("\\")[-1])
+        check(not flagged, "data is missing from the reports of: " + ", ".join(flagged))
         count = "%d families" % len(run["files"])
         if not self.d["have_python"]:
             return count + "; reports not combined, as there is no IronPython"

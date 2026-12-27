@@ -132,3 +132,14 @@ python3 run_tests.py ~/rbp-logs/vm.json
 
 The model needs 3D views whose names start with `NWCP` or `NWCS` for the view exports.
 Autodesk documents IFC export as limited in viewer mode, so some exports may fail there.
+
+### Results, first run (27 December 2026)
+
+Revit 2026 in viewer mode, sample repo branch `net8DuHast`.
+
+| Test | Result |
+|---|---|
+| `export` | Failed, nothing written. IFC: duHast's exporter settings stop at Revit 2024, and building the error message fails too. NWC: no Navisworks exporter installed, and no `NWCS` views in the model |
+| `family` | Server side worked: six families, then the combining step. Data is missing: duHast expects `int` element ids and gets `Int64`, so the category and line pattern reports are empty and shared parameters incomplete |
+
+Each file waited about 60 s after Revit had exited, for processes left behind.
