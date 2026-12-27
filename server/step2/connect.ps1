@@ -85,9 +85,10 @@ for name in os.listdir(folder):
     path = os.path.join(folder, name)
     Output('STEP2-FILE|{}|{}|{}'.format(name, os.path.getsize(path), int(time.time() - os.path.getmtime(path))))
 "@
+# (_Output, not _Analysis\_Current: the flow only updates that on the first run of a day)
 Set-Content (Join-Path $scripts "list_reports.py") -Encoding UTF8 -Value @"
 import os, time
-folder = r'$userFolder\_Analysis\_Current'
+folder = r'$userFolder\_Output'
 for name in os.listdir(folder):
     path = os.path.join(folder, name)
     if name.endswith('.csv'):

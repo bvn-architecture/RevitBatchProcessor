@@ -147,3 +147,13 @@ now stops them after 5 s if no Revit is running.
 
 The duHast faults (`Int64` ids, the IFC error message) are fixed on branch
 `fix-int64-element-ids` of the sample repo; not yet run with Revit.
+
+### Second run (27 December 2026)
+
+With the duHast fix: no `Int64` errors. Combined categories went from 0 to 81 lines, line
+patterns from 0 to 80 and shared parameters from 15 to 172. The wait between files fell from
+about 62 s to 7 s, and the test from 14 to 11 minutes.
+
+The test still reported a failure, because it read `_Analysis\_Current`. The flow's
+`Post_FamilyData.py` only copies there when it can create a new folder for the day, so a
+second run on the same day leaves it stale. The test now reads `_Output`.
