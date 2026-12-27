@@ -58,12 +58,12 @@ one central file opened detached with worksets closed.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Server settings file | In progress | Not yet used on Windows |
-| Projects and task templates, checked before starting | In progress | |
-| Script library: Revit version folders, a copy for each run | In progress | |
-| `rbp` module and an output folder per run | In progress | |
-| File lists from scripts | In progress | |
-| Run a project's task from the page or `vm.py` | In progress | |
+| Server settings file | Done | Used on Windows |
+| Projects and task templates, checked before starting | Done | Two projects run with Revit |
+| Script library: Revit version folders, a copy for each run | In progress | Copies seen with Revit; version folders only in automated tests |
+| `rbp` module and an output folder per run | Done | Seen with Revit and IronPython |
+| File lists from scripts | Done | Seen on Windows |
+| Run a project's task from the page or `vm.py` | In progress | `vm.py` seen with Revit; the page button is unchecked on the real server |
 | Run again, or only the unsuccessful files | In progress | |
 | Watch from the local network without the token | In progress | Refuses outside addresses |
 | MCP server | Not started | |
