@@ -44,6 +44,8 @@ export function SettingsPage() {
   const [options, setOptions] = useState<Options>(NONE);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [newName, setNewName] = useState("");
+  // goes up when another project is opened, so that which sections are open does not carry over
+  const [shown, setShown] = useState(0);
   const [problem, setProblem] = useState("");
   const [result, setResult] = useState({ text: "", good: true });
 
@@ -68,6 +70,7 @@ export function SettingsPage() {
     try {
       const answer = await read<Answer>(`${projectUrl(name)}/settings`);
       setEditing(loaded(name, answer));
+      setShown((n) => n + 1);
       setResult({ text: "", good: true });
       showInAddress(name);
       setProblem("");
@@ -96,6 +99,7 @@ export function SettingsPage() {
     const form = emptyForm();
     setEditing({ name: null, revision: null, form, problems: [], kept: JSON.stringify(form) });
     setNewName("");
+    setShown((n) => n + 1);
     setResult({ text: "", good: true });
     showInAddress(null);
   };
@@ -155,8 +159,7 @@ export function SettingsPage() {
               <button type="button" onClick={() => openAll(true)}>Expand all</button>
               <button type="button" onClick={() => openAll(false)}>Collapse all</button>
             </div>
-            {/* keyed by project, so that which sections are open does not carry over */}
-            <div key={editing.name ?? ""}>
+            <div key={shown}>
               <ProjectSection form={editing.form} change={change} />
               <FilesSection form={editing.form} change={change} scripts={options.scripts} wanted={lacking.files} />
               <ValuesSection form={editing.form} change={change} wanted={lacking.values} />
