@@ -11,7 +11,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use super::views::Range;
+use super::views::Filter;
 use super::{console, flows, session, Server};
 use crate::host;
 use crate::network;
@@ -101,8 +101,8 @@ async fn app_css() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], APP_CSS)
 }
 
-async fn status(State(server): State<Arc<Server>>, Query(range): Query<Range>) -> Response {
-    Json(server.status(&range)).into_response()
+async fn status(State(server): State<Arc<Server>>, Query(filter): Query<Filter>) -> Response {
+    Json(server.status(&filter)).into_response()
 }
 
 /// What a remote client cannot otherwise see of this machine.

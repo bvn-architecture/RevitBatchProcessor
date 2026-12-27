@@ -613,7 +613,7 @@ async fn a_flow_is_saved_checked_and_run() {
         .iter()
         .find(|b| b["name"] == "reads");
     assert_eq!(reads.unwrap()["title"], "Reads");
-    assert_eq!(reads.unwrap()["runs"], "revit");
+    assert_eq!(reads.unwrap()["runs"], "both");
 
     // The library's chains are listed, and cannot be overwritten.
     let steps = json!({"steps": [{"task": "gather", "per_file_s": 30}, {"task": "reads"}]});

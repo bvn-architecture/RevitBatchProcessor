@@ -247,6 +247,9 @@ async fn recent_runs_can_be_asked_for_by_time() {
         (format!("since={}", at + 1), 0),
         (format!("until={at}"), 0),
         (format!("since={at}&until={}", at + 1), 1),
+        ("state=cancelled".to_string(), 1),
+        ("state=failed".to_string(), 0),
+        (format!("state=cancelled&until={at}"), 0),
     ] {
         let url = format!("/api/status?{range}");
         let (status, answer) = call(&app, "GET", &url, None).await;

@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { PageTitle } from "../ui/PageTitle";
 import { act as actor } from "./actions";
 import { Console, type Watched } from "./Console";
-import { statusUrl, type When } from "./filter";
+import { STATES, statusUrl, type When } from "./filter";
+import { words } from "./format";
 import { ProjectRow } from "./Projects";
 import { CancelButton, Current, RecentRun, type ShowConsole } from "./Runs";
 import { Session } from "./Session";
@@ -13,7 +14,8 @@ import { useStatus } from "./useStatus";
 export function StatusPage() {
   const [when, setWhen] = useState<When>("on");
   const [day, setDay] = useState("");
-  const { status, projects, problem, refresh } = useStatus(statusUrl(when, day));
+  const [state, setState] = useState("");
+  const { status, projects, problem, refresh } = useStatus(statusUrl(when, day, state));
   const act = useMemo(() => actor(() => void refresh()), [refresh]);
   // `key` starts the console over when it is asked for again
   const [console_, setConsole] = useState<{ key: number; watched: Watched } | null>(null);
@@ -59,6 +61,13 @@ export function StatusPage() {
       <h2>Recent</h2>
       <div className="filter">
         <label>
+          Status{" "}
+          <select value={state} onChange={(e) => setState(e.target.value)}>
+            <option value="">any</option>
+            {STATES.map((s) => <option key={s} value={s}>{words(s)}</option>)}
+          </select>
+        </label>
+        <label>
           Run{" "}
           <select value={when} onChange={(e) => setWhen(e.target.value as When)}>
             <option value="on">on</option>
@@ -67,12 +76,12 @@ export function StatusPage() {
           </select>
         </label>
         <input type="date" aria-label="Day" value={day} onChange={(e) => setDay(e.target.value)} />
-        {day && <button onClick={() => setDay("")}>Show latest</button>}
+        {(day || state) && <button onClick={() => { setDay(""); setState(""); }}>Show latest</button>}
       </div>
       <ul>
         {status && (status.recent.length
           ? status.recent.map((r) => <RecentRun key={r.id} run={r} act={act} show={show} />)
-          : <li className="soft">{day ? "No finished runs for that day." : "No runs yet."}</li>)}
+          : <li className="soft">{day || state ? "No finished runs match." : "No runs yet."}</li>)}
         {status && status.not_shown > 0 && <li className="soft">{status.not_shown} older runs are not shown.</li>}
       </ul>
     </div>

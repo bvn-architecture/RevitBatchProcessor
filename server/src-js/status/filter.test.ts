@@ -14,6 +14,11 @@ describe("statusUrl", () => {
     expect(statusUrl("on", "2026-12-31")).toBe(`/api/status?since=${start}&until=${next}`);
   });
 
+  it("asks for a state, with or without a day", () => {
+    expect(statusUrl("on", "", "failed")).toBe("/api/status?state=failed");
+    expect(statusUrl("before", "2026-12-31", "error")).toBe(`/api/status?state=error&until=${start}`);
+  });
+
   it("leaves the day out before and after it", () => {
     expect(statusUrl("after", "2026-12-31")).toBe(`/api/status?since=${next}`);
     expect(statusUrl("before", "2026-12-31")).toBe(`/api/status?until=${start}`);

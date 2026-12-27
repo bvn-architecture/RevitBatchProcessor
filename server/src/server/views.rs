@@ -9,19 +9,31 @@ const RECENT_RUNS: usize = 20;
 /// The most returned when the recent runs are asked for by time.
 const FILTERED_RUNS: usize = 100;
 
-/// Which finished runs are wanted, by when they were queued, in milliseconds since 1970.
-/// The page works out what a day is, as that depends on where the viewer is.
+/// Which finished runs are wanted: by how they ended, and by when they were queued, in
+/// milliseconds since 1970. The page works out what a day is, as that depends on where the
+/// viewer is.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Range {
+pub(super) struct Filter {
     /// From this time on.
     since: Option<u64>,
     /// Earlier than this time.
     until: Option<u64>,
+    state: Option<RunState>,
 }
 
-impl Range {
-    fn holds(&self, id: &str) -> bool {
+impl Filter {
+    fn is_empty(&self) -> bool {
+        self.since.is_none() && self.until.is_none() && self.state.is_none()
+    }
+
+    fn holds(&self, id: &str, state: RunState) -> bool {
+        if self.state.is_some_and(|wanted| wanted != state) {
+            return false;
+        }
+        if self.since.is_none() && self.until.is_none() {
+            return true;
+        }
         // An id is the time the run was queued.
         let Ok(at) = id.parse::<u64>() else {
             return false;
@@ -30,7 +42,7 @@ impl Range {
     }
 
     fn limit(&self) -> usize {
-        if self.since.is_none() && self.until.is_none() {
+        if self.is_empty() {
             RECENT_RUNS
         } else {
             FILTERED_RUNS
@@ -67,22 +79,21 @@ impl Server {
             .map(|e| RunView::of(id, e))
     }
 
-    pub(super) fn status(&self, range: &Range) -> Status {
+    pub(super) fn status(&self, filter: &Filter) -> Status {
         let runs = self.runs.lock().unwrap();
         let view = |(id, e): (&String, &Entry)| RunView::of(id, e);
         let in_state = |state: RunState| runs.iter().filter(move |(_, e)| e.report.state == state);
-        let unfiltered = range.since.is_none() && range.until.is_none();
         let finished = || {
             runs.iter()
                 .rev()
                 .filter(|(_, e)| !matches!(e.report.state, RunState::Queued | RunState::Running))
-                .filter(|(id, _)| unfiltered || range.holds(id))
+                .filter(|(id, e)| filter.holds(id, e.report.state))
         };
         Status {
             current: in_state(RunState::Running).next().map(view),
             queued: in_state(RunState::Queued).map(view).collect(),
-            recent: finished().take(range.limit()).map(view).collect(),
-            not_shown: finished().count().saturating_sub(range.limit()),
+            recent: finished().take(filter.limit()).map(view).collect(),
+            not_shown: finished().count().saturating_sub(filter.limit()),
         }
     }
 }
@@ -92,6 +103,6 @@ pub(super) struct Status {
     current: Option<RunView>,
     queued: Vec<RunView>,
     recent: Vec<RunView>,
-    /// Finished runs within the range which are older than those in `recent`.
+    /// Finished runs which match the filter but are older than those in `recent`.
     not_shown: usize,
 }
