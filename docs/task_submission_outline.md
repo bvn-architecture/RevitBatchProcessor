@@ -112,8 +112,7 @@ prefix = rbp.value("view_prefix")
 | # | Feature | What it means |
 |---|---|---|
 | 10 | Preview | Show which files a run would process, without opening Revit |
-| 11 | Latest output | A `latest` folder beside the dated ones, replaced after a successful run |
-| 12 | Create and edit in the page | Forms instead of writing JSON |
+| 11 | Create and edit in the page | Forms instead of writing JSON |
 
 Scheduling (step 7 of [the plan](task_server_plan.md)) would start a project and task in the same way.
 
@@ -121,6 +120,7 @@ Scheduling (step 7 of [the plan](task_server_plan.md)) would start a project and
 
 - Scheduling, notifications and Revit session reuse.
 - User accounts. The single access token stays.
+- Serving results at a fixed location for other tools to read.
 - Stopping a script from writing outside its output folder.
 
 ## Things to watch
@@ -137,5 +137,4 @@ Scheduling (step 7 of [the plan](task_server_plan.md)) would start a project and
 | Where should project and task files live? | In the script library repository, in their own folders |
 | Output inside the source folder, or separate? | Inside by default, separate where the source is shared or read-only |
 | Do tasks need another task's output, as the flows of The Chain do? | If so, the server must tell a task where an earlier one wrote |
-| Does anything read results from a fixed location? | If so, add the `latest` folder to stage 1 |
 | What does a real project's output folder structure look like? | An example would settle the output pattern |
