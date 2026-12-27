@@ -14,6 +14,13 @@
   .bar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .75rem 0; }
   .columns { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
   #blocks-column { flex: 1 1 14rem; } #flow-column { flex: 3 1 26rem; }
+  /* The blocks scroll on their own, and stay in view beside a long flow, so that they can be dragged onto it. */
+  #blocks { max-height: 60vh; overflow-y: auto; margin-top: .5rem; padding-right: .4rem; }
+  @media (min-width: 46rem) {
+    #blocks-column { position: sticky; top: 1rem; display: flex; flex-direction: column;
+                     max-height: calc(100vh - 12rem); min-height: 20rem; }
+    #blocks { flex: 1; min-height: 0; max-height: none; }
+  }
   ul, ol { list-style: none; padding: 0; margin: 0; }
   .card { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem; }
   .block { margin-bottom: .5rem; cursor: grab; }
