@@ -31,16 +31,29 @@ def WriteEvent(eventsPath, **values):
     return
 
 
+def Prepare(job):
+    # Test these for None only: the truth of a JSON value is a conversion to Boolean,
+    # which fails for a string.
+    contextPath = job["context_path"]
+    if contextPath is not None and str(contextPath) != "":
+        # read by rbp.py
+        System.Environment.SetEnvironmentVariable("RBP_CONTEXT", str(contextPath))
+    for folder in job["python_path"]:
+        path_util.AddSearchPath(str(folder))
+    return [str(script) for script in job["scripts"]]
+
+
 def Main():
     job = ReadJob()
     eventsPath = str(job["events_path"])
     WriteEvent(eventsPath, event="started")
-    if job["context_path"] and str(job["context_path"]):
-        # read by rbp.py
-        System.Environment.SetEnvironmentVariable("RBP_CONTEXT", str(job["context_path"]))
-    for folder in job["python_path"]:
-        path_util.AddSearchPath(str(folder))
-    scripts = [str(script) for script in job["scripts"]]
+    try:
+        scripts = Prepare(job)
+    except BaseException as e:
+        # reported as an error, not left to look like a crash of Revit
+        message = "cannot prepare the scripts\n" + exception_util.GetExceptionDetails(e)
+        WriteEvent(eventsPath, event="finished", status="error", message=message)
+        raise
     for number, scriptFilePath in enumerate(scripts, 1):
         WriteEvent(
             eventsPath,
