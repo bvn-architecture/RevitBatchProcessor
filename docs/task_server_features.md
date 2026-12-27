@@ -65,7 +65,7 @@ one central file opened detached with worksets closed.
 | File lists from scripts | Done | Seen on Windows |
 | Run a project's task from the page or `vm.py` | In progress | `vm.py` seen with Revit; the page button is unchecked on the real server |
 | Run again, or only the unsuccessful files | In progress | |
-| Watch from the local network without the token | In progress | Refuses outside addresses |
+| Watch from the local network without the token | Done | Seen from another machine; refuses outside addresses |
 | MCP server | Not started | |
 | Chains of tasks | Not started | |
 
