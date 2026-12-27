@@ -13,7 +13,7 @@ use serde_json::json;
 
 use super::settings::plain_name;
 use super::Server;
-use crate::project::{Flow, Setting, Step};
+use crate::project::{Flow, Setting, Skip, Step};
 use crate::provider;
 use crate::task::{FileSource, Task, Worksets};
 
@@ -207,7 +207,7 @@ impl Server {
                 files: None,
                 preview: Vec::new(),
             };
-            let task = match catalogue.compose_step(project, flow, index, &[]) {
+            let task = match catalogue.compose_step(project, flow, index, &Default::default()) {
                 Ok(task) => task,
                 Err(error) => {
                     // a gathering step placed too late explains a missing file set
@@ -280,7 +280,7 @@ impl Server {
         }
     }
 
-    fn run_flow(&self, project: &str, name: &str, skip: &[String]) -> Result<Vec<String>, Failure> {
+    fn run_flow(&self, project: &str, name: &str, skip: &[Skip]) -> Result<Vec<String>, Failure> {
         let (flow, _) = self.flow(name)?;
         let steps = self
             .catalogue()?
@@ -338,15 +338,15 @@ async fn check(State(server): State<Arc<Server>>, Json(body): Json<Check>) -> Re
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Skip {
+struct RunBody {
     #[serde(default)]
-    skip: Vec<String>,
+    skip: Vec<Skip>,
 }
 
 async fn run(
     State(server): State<Arc<Server>>,
     UrlPath((project, name)): UrlPath<(String, String)>,
-    Json(body): Json<Skip>,
+    Json(body): Json<RunBody>,
 ) -> Response {
     match server.run_flow(&project, &name, &body.skip) {
         Ok(ids) => (

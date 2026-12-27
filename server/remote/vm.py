@@ -151,8 +151,9 @@ def status(remote):
         )
     )
     try:
-        run = api("status")["current"]
-        print("server: reachable, " + ("running " + run["task"] if run else "idle"))
+        runs = api("status")["running"]
+        running = "running " + ", ".join(run["task"] for run in runs)
+        print("server: reachable, " + (running if runs else "idle"))
     except (OSError, ValueError):
         print("server: not reachable from here")
 

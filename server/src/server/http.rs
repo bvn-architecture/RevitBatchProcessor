@@ -15,6 +15,7 @@ use super::views::Filter;
 use super::{console, flows, session, settings, Server};
 use crate::host;
 use crate::network;
+use crate::project::Skip;
 use crate::task::Task;
 
 // The front end, built from `src-js/` by `npm run build` and committed.
@@ -165,7 +166,7 @@ async fn run_task(
 struct ChainRequest {
     /// Steps to leave out.
     #[serde(default)]
-    skip: Vec<String>,
+    skip: Vec<Skip>,
 }
 
 async fn run_chain(

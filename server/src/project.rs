@@ -5,10 +5,10 @@
 //! [`Task`] the runner carries out. Names are the file names without `.json`.
 //! Here is what the files may say; `project/` reads them and puts them together.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context as _, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::task::{one, OnFailure, OpenOptions, Timeouts, Worksets};
@@ -78,17 +78,40 @@ pub struct Step {
 }
 
 impl Flow {
+    /// A task may be in a flow more than once, e.g. to select files again.
     pub fn check(&self) -> Result<()> {
         ensure!(!self.steps.is_empty(), "the flow has no steps");
-        for (i, step) in self.steps.iter().enumerate() {
-            ensure!(
-                !self.steps[..i].iter().any(|s| s.task == step.task),
-                "the flow has the task {} twice",
-                step.task
-            );
-        }
         Ok(())
     }
+
+    /// The places, from 0, of the steps to leave out.
+    pub fn skipped(&self, skip: &[Skip]) -> Result<BTreeSet<usize>> {
+        let mut places = BTreeSet::new();
+        for wanted in skip {
+            match wanted {
+                Skip::Step(number) => {
+                    let place = number.checked_sub(1).filter(|p| *p < self.steps.len());
+                    places.insert(place.with_context(|| format!("there is no step {number}"))?);
+                }
+                Skip::Task(name) => {
+                    let found: Vec<usize> = (0..self.steps.len())
+                        .filter(|i| &self.steps[*i].task == name)
+                        .collect();
+                    ensure!(!found.is_empty(), "there is no task {name} to skip");
+                    places.extend(found);
+                }
+            }
+        }
+        Ok(places)
+    }
+}
+
+/// A step to leave out: its number, counting from 1, or a task's name for every step of it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum Skip {
+    Step(usize),
+    Task(String),
 }
 
 impl From<Chain> for Flow {

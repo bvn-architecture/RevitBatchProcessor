@@ -1,22 +1,29 @@
 //! Joining a project and a task, chain or flow into the [`Task`]s the runner carries out, with
 //! everything checked which can be before Revit is started.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _, Result};
 
-use super::{is_inside, Catalogue, FileSet, Flow, Project};
+use super::{is_inside, Catalogue, FileSet, Flow, Project, Skip};
 use crate::task::{FileSource, Live, OnFailure, OpenOptions, RunContext, Task, Timeouts};
 
 impl Catalogue {
     /// The earlier step of a flow which gathers the files `flow.steps[index]` uses.
-    pub fn gatherer<'a>(&self, flow: &'a Flow, index: usize, skip: &[String]) -> Option<&'a str> {
+    pub fn gatherer<'a>(
+        &self,
+        flow: &'a Flow,
+        index: usize,
+        skip: &BTreeSet<usize>,
+    ) -> Option<&'a str> {
         let uses = self.template(&flow.steps.get(index)?.task).ok()?.uses_files;
         flow.steps[..index]
             .iter()
+            .enumerate()
             .rev()
-            .filter(|step| !skip.contains(&step.task))
+            .filter(|(place, _)| !skip.contains(place))
+            .map(|(_, step)| step)
             .find(|step| {
                 self.template(&step.task)
                     .is_ok_and(|t| t.provides_files.as_deref() == Some(&uses))
@@ -30,7 +37,7 @@ impl Catalogue {
         project_name: &str,
         flow: &Flow,
         index: usize,
-        skip: &[String],
+        skip: &BTreeSet<usize>,
     ) -> Result<Task> {
         let project = self
             .project(project_name)
@@ -51,14 +58,15 @@ impl Catalogue {
         &self,
         project_name: &str,
         flow: &Flow,
-        skip: &[String],
+        skip: &[Skip],
     ) -> Result<Vec<Task>> {
         flow.check()?;
+        let skip = &flow.skipped(skip)?;
         let steps: Vec<Task> = flow
             .steps
             .iter()
             .enumerate()
-            .filter(|(_, step)| !skip.contains(&step.task))
+            .filter(|(place, _)| !skip.contains(place))
             .map(|(index, step)| {
                 self.compose_step(project_name, flow, index, skip)
                     .with_context(|| format!("step {}", step.task))
@@ -127,7 +135,7 @@ impl Catalogue {
         &self,
         project_name: &str,
         chain_name: &str,
-        skip: &[String],
+        skip: &[Skip],
     ) -> Result<Vec<Task>> {
         let project = self
             .project(project_name)
@@ -139,12 +147,6 @@ impl Catalogue {
         let chain = self
             .chain(chain_name)
             .with_context(|| format!("chain {chain_name}"))?;
-        for name in skip {
-            ensure!(
-                chain.tasks.contains(name),
-                "the chain has no task {name} to skip"
-            );
-        }
         self.compose_flow(project_name, &chain.into(), skip)
     }
 

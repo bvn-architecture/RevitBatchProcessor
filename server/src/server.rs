@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::project::Catalogue;
 use crate::report::{FileReport, FileState, Report, RunState};
 use crate::runner::RunnerConfig;
+use crate::slots::Slots;
 use crate::task::{FileSource, Task};
 
 mod console;
@@ -58,7 +59,9 @@ pub struct Server {
     settings: Settings,
     /// Ids sort in the order the runs were submitted.
     runs: Mutex<BTreeMap<String, Entry>>,
-    wake: Notify,
+    wake: Arc<Notify>,
+    /// Shared by every run.
+    slots: Arc<Slots>,
     /// Held while a session is started, so that there is only one.
     starting: Mutex<()>,
     /// Held while a project file is saved, so that two saves cannot both find it unchanged.
@@ -118,10 +121,13 @@ impl Server {
             };
             runs.insert(id, entry);
         }
+        let wake = Arc::new(Notify::new());
+        let slots = Slots::new(settings.runner.max_instances, wake.clone());
         Ok(Arc::new(Self {
             settings,
+            slots,
             runs: Mutex::new(runs),
-            wake: Notify::new(),
+            wake,
             starting: Mutex::new(()),
             saving: Mutex::new(()),
             shutdown: CancellationToken::new(),

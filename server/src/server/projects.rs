@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde::Serialize;
 
 use super::Server;
-use crate::project::Catalogue;
+use crate::project::{Catalogue, Skip};
 use crate::task::FileSource;
 
 #[derive(Serialize)]
@@ -94,7 +94,7 @@ impl Server {
         &self,
         project: &str,
         chain: &str,
-        skip: &[String],
+        skip: &[Skip],
     ) -> Result<Vec<String>, (StatusCode, String)> {
         let steps = self
             .catalogue()?

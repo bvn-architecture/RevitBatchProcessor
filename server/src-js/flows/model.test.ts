@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type Block, changed, gatherer, insert, matching, move, saved } from "./model";
+import { type Block, changed, earlier, gatherer, insert, matching, move, saved } from "./model";
 
 const block = (name: string, more: Partial<Block> = {}): Block => ({
   name, uses_files: "families", worksets: "close_all", instances: 1, per_file_s: 60,
@@ -8,10 +8,12 @@ const block = (name: string, more: Partial<Block> = {}): Block => ({
 });
 
 describe("steps", () => {
-  it("holds a task once", () => {
-    const steps = insert(insert([], "a", 0), "b", 0);
-    expect(steps.map((s) => s.task)).toEqual(["b", "a"]);
-    expect(insert(steps, "a", 0)).toBe(steps);
+  it("may hold a task twice, and tells the two apart", () => {
+    const steps = insert(insert(insert([], "a", 0), "b", 1), "a", 2);
+    expect(steps.map((s) => s.task)).toEqual(["a", "b", "a"]);
+    expect(new Set(steps.map((s) => s.key)).size).toBe(3);
+    expect(saved(steps[0]!)).toEqual({ task: "a" });
+    expect([earlier(steps, "a", 2), earlier(steps, "a", 3), earlier(steps, "a", 0)]).toEqual([0, 2, -1]);
   });
 
   it("moves within the flow only", () => {

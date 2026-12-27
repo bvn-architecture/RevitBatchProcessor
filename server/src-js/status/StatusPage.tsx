@@ -27,7 +27,7 @@ export function StatusPage() {
       : { run: run.id, log: `files/${run.files.findIndex((f) => f.path === log.path)}`, title: fileName(log.path) },
   }));
 
-  const waiting = status ? [status.current, ...status.queued].filter((r) => !!r) : [];
+  const waiting = status ? [...status.running, ...status.queued] : [];
   const busy = waiting.map((r) => r.task);
   const session = waiting.find((r) => r.session);
   const sessionScriptSent = () => {
@@ -50,14 +50,24 @@ export function StatusPage() {
           </ul>
         </section>
       )}
-      <h2>Now running</h2>
-      <div className="card">{status ? <Current run={status.current} act={act} show={show} /> : "Loading…"}</div>
+      <div className="row">
+        <h2>Now running</h2>
+        {status && <span className="soft">Revit: {status.revit.in_use} of {status.revit.limit} in use</span>}
+      </div>
+      {status?.running.map((run) => (
+        <div key={run.id} className="card"><Current run={run} act={act} show={show} /></div>
+      ))}
+      {!status?.running.length
+        && <div className="card soft">{status ? "Nothing is running." : "Loading…"}</div>}
       {console_ && <Console key={console_.key} watched={console_.watched} close={() => setConsole(null)} />}
       <h2>Queued</h2>
       <ul>
         {status && (status.queued.length
           ? status.queued.map((r) => (
-            <li key={r.id} className="row"><span>{r.task}</span><CancelButton run={r} act={act} /></li>))
+            <li key={r.id} className="row">
+              <span>{r.task} <span className="soft">{r.waiting && `waiting for ${r.waiting}`}</span></span>
+              <CancelButton run={r} act={act} />
+            </li>))
           : <li className="soft">The queue is empty.</li>)}
       </ul>
       <h2>Recent</h2>

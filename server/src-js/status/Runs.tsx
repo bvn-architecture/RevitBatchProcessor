@@ -53,8 +53,7 @@ function RunningFile({ run, file, show }: { run: Run; file: FileReport; show: Sh
   );
 }
 
-export function Current({ run, act, show }: { run: Run | null | undefined; act: Act; show: ShowConsole }) {
-  if (!run) return <span className="soft">Nothing is running.</span>;
+export function Current({ run, act, show }: { run: Run; act: Act; show: ShowConsole }) {
   const done = run.files.filter((f) => !["pending", "running"].includes(f.state)).length;
   const failed = run.files.filter((f) => !["pending", "running", "succeeded"].includes(f.state)).length;
   return (

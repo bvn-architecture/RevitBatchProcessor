@@ -35,6 +35,8 @@ export interface Step {
   values?: Record<string, string> | null;
   /** Switched off for running; not saved. */
   off?: boolean;
+  /** Tells apart steps of the same task while they are on the page; not saved. */
+  key?: number;
 }
 
 export interface Flow {
@@ -64,9 +66,17 @@ export const changed = (loaded: Flow | null, name: string, steps: Step[]): boole
   !loaded || loaded.name !== name.trim()
   || JSON.stringify(loaded.steps.map(saved)) !== JSON.stringify(steps.map(saved));
 
-/** A task is in a flow once. */
+let keys = 0;
+
+export const onPage = (step: Step): Step => ({ ...step, key: ++keys });
+
+/** A task may be in a flow more than once, e.g. to select files again. */
 export const insert = (steps: Step[], task: string, at: number): Step[] =>
-  steps.some((s) => s.task === task) ? steps : [...steps.slice(0, at), { task }, ...steps.slice(at)];
+  [...steps.slice(0, at), onPage({ task }), ...steps.slice(at)];
+
+/** The nearest step before `index` which runs this task, or -1. */
+export const earlier = (steps: Step[], task: string, index: number): number =>
+  steps.slice(0, index).map((s) => s.task).lastIndexOf(task);
 
 export function move(steps: Step[], from: number, to: number): Step[] {
   if (to < 0 || to >= steps.length || from < 0 || from >= steps.length) return steps;

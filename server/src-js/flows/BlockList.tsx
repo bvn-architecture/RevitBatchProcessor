@@ -14,14 +14,17 @@ export function BlockList({ blocks, steps, add }: { blocks: Block[]; steps: Step
       </div>
       <ul id="blocks">
         {matching(blocks, search).map((b) => {
-          const used = steps.some((s) => s.task === b.name);
+          const used = steps.filter((s) => s.task === b.name).length;
           return (
             <li key={b.name} className={"card block" + frame(b)} title={b.runs ? "Runs " + RUNS[b.runs] : undefined}
-                draggable={!b.error && !used}
+                draggable={!b.error}
                 onDragStart={(e) => e.dataTransfer.setData("text/plain", "block:" + b.name)}>
               <div className="row">
                 <strong>{b.title || b.name}</strong>
-                {!b.error && <button disabled={used} title="Add to the flow" onClick={() => add(b.name)}>+</button>}
+                <span>
+                  {used > 0 && <span className="soft">in the flow{used > 1 ? ` ${used} times` : ""} </span>}
+                  {!b.error && <button title="Add to the flow" onClick={() => add(b.name)}>+</button>}
+                </span>
               </div>
               {b.description && <div className="soft">{b.description}</div>}
               {b.error ? <div className="bad path">{b.error}</div> : <div className="soft">{filesText(b)}</div>}

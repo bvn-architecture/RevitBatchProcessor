@@ -1,5 +1,5 @@
 import { CommitInput } from "./CommitInput";
-import { type Block, type Check, filesText, frame, gatherer, RUNS, type Step } from "./model";
+import { type Block, type Check, earlier, filesText, frame, gatherer, RUNS, type Step } from "./model";
 
 interface Props {
   step: Step;
@@ -75,11 +75,12 @@ export function StepCard(props: Props) {
 
   // What a step reads from others, and whether they come before it.
   const reads = (block?.needs_output_of || []).map((other) => {
-    const at = steps.findIndex((s) => s.task === other);
-    if (at >= 0 && at < index) return <div key={other} className="soft">reads step {at + 1}: {title(other)}</div>;
+    const at = earlier(steps, other, index);
+    if (at >= 0) return <div key={other} className="soft">reads step {at + 1}: {title(other)}</div>;
+    const later = steps.some((s, i) => i > index && s.task === other);
     return (
-      <div key={other} className={at > index ? "bad" : "soft"}>
-        {at > index ? `reads ${title(other)}, which must come before this step`
+      <div key={other} className={later ? "bad" : "soft"}>
+        {later ? `reads ${title(other)}, which must come before this step`
           : `reads the last successful run of ${title(other)}`}
       </div>
     );

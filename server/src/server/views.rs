@@ -2,8 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
+use super::queue::project_of;
 use super::{session, Entry, Server, SessionView};
 use crate::report::{Report, RunState};
 use crate::runner;
@@ -62,6 +64,9 @@ pub struct RunView {
     pub list_log: bool,
     /// There is output of `after` scripts to show.
     pub after_log: bool,
+    /// What a queued run waits for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
     /// Set if the run is a live session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionView>,
@@ -73,6 +78,7 @@ impl RunView {
         Self {
             list_log: work.join(runner::LIST_LOG).is_file(),
             after_log: work.join(runner::AFTER_LOG).is_file(),
+            waiting: None,
             id: id.to_string(),
             report: entry.report.clone(),
             session: session::view(entry),
@@ -99,9 +105,34 @@ impl Server {
                 .filter(|(_, e)| !matches!(e.report.state, RunState::Queued | RunState::Running))
                 .filter(|(id, e)| filter.holds(id, e.report.state))
         };
+        let mut busy: BTreeMap<String, bool> = in_state(RunState::Running)
+            .map(|(_, e)| (project_of(&e.task), true))
+            .collect();
+        let queued = in_state(RunState::Queued)
+            .map(|(id, e)| {
+                let project = project_of(&e.task);
+                let behind = busy.insert(project.clone(), true).is_some();
+                let mut run = view((id, e));
+                run.waiting = Some(if !behind {
+                    match self.slots.wanted(e.task.instances) {
+                        1 => "a free Revit instance".to_string(),
+                        wanted => format!("{wanted} free Revit instances"),
+                    }
+                } else if project.is_empty() {
+                    "the run before it".to_string()
+                } else {
+                    format!("the run before it on {project}")
+                });
+                run
+            })
+            .collect();
         Status {
-            current: in_state(RunState::Running).next().map(view),
-            queued: in_state(RunState::Queued).map(view).collect(),
+            running: in_state(RunState::Running).map(view).collect(),
+            queued,
+            revit: Revit {
+                in_use: self.slots.in_use(),
+                limit: self.slots.limit(),
+            },
             recent: finished().take(filter.limit()).map(view).collect(),
             not_shown: finished().count().saturating_sub(filter.limit()),
         }
@@ -110,9 +141,18 @@ impl Server {
 
 #[derive(Serialize)]
 pub(super) struct Status {
-    current: Option<RunView>,
+    /// Oldest first; several while there is room for them.
+    running: Vec<RunView>,
     queued: Vec<RunView>,
+    revit: Revit,
     recent: Vec<RunView>,
     /// Finished runs which match the filter but are older than those in `recent`.
     not_shown: usize,
+}
+
+/// The places for Revit on this machine.
+#[derive(Serialize)]
+struct Revit {
+    in_use: usize,
+    limit: usize,
 }

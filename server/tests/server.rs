@@ -134,7 +134,7 @@ async fn shows_the_file_script_and_progress_while_running() {
     assert_eq!(activity["progress"]["label"], "Checking walls");
     assert_eq!(activity["progress"]["total"], 5);
     let (_, status) = call(&app, "GET", "/api/status", None).await;
-    assert_eq!(status["current"]["id"], id);
+    assert_eq!(status["running"][0]["id"], id);
 
     let finished = wait_for(&app, id, |run| run["state"] == "succeeded").await;
     assert!(finished["files"][0]["activity"].is_null());

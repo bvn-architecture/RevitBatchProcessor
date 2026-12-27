@@ -20,6 +20,7 @@ use self::files::Files;
 use self::outside::{find_files, run_python};
 use crate::context;
 use crate::report::{FileReport, FileState, Report, RunState};
+use crate::slots::{Places, Slots};
 use crate::task::Task;
 
 mod attempt;
@@ -71,6 +72,22 @@ pub async fn run_observed(
     run_folder: &Path,
     cancel: &CancellationToken,
     on_change: &(dyn Fn(&Report) + Send + Sync),
+) -> Result<Report> {
+    let slots = Slots::new(config.max_instances, Default::default());
+    let places = slots.reserve(task.instances);
+    run_in_slots(config, task, run_folder, cancel, on_change, &slots, places).await
+}
+
+/// As [`run_observed`], for a run which shares the machine with others: `places` are those
+/// taken for it in `slots`, one for each instance of Revit. None for a gathering run.
+pub async fn run_in_slots(
+    config: &RunnerConfig,
+    task: &Task,
+    run_folder: &Path,
+    cancel: &CancellationToken,
+    on_change: &(dyn Fn(&Report) + Send + Sync),
+    slots: &Slots,
+    mut places: Option<Places>,
 ) -> Result<Report> {
     let run_folder = std::path::absolute(run_folder)?;
     std::fs::create_dir_all(&run_folder)?;
@@ -169,7 +186,10 @@ pub async fn run_observed(
     }
 
     let count = report.files.len();
-    let instances = (task.instances.min(config.max_instances).max(1) as usize).min(count);
+    let instances = places.as_ref().map_or(1, Places::count).min(count);
+    if let Some(places) = &mut places {
+        places.keep(instances);
+    }
     let files = Files {
         config,
         task,
@@ -181,8 +201,10 @@ pub async fn run_observed(
         report: Mutex::new(report),
         next: AtomicUsize::new(0),
         aborted: AtomicBool::new(false),
+        slots,
+        no_more: CancellationToken::new(),
     };
-    join_all((0..instances).map(|instance| files.work(instance as u32))).await;
+    join_all((0..instances).map(|_| files.work())).await;
 
     let aborted = files.aborted.load(Ordering::SeqCst);
     let mut report = files.report.into_inner().unwrap_or_else(|e| e.into_inner());

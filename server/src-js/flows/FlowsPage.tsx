@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { message, projectUrl, read, send } from "../ui/api";
 import { PageTitle } from "../ui/PageTitle";
 import { BlockList } from "./BlockList";
-import { type Block, changed, type Check, type Flow, insert, move, saved, type Step } from "./model";
+import { type Block, changed, type Check, type Flow, insert, move, onPage, saved, type Step } from "./model";
 import { StepCard } from "./StepCard";
 import "./style.css";
 
@@ -23,7 +23,7 @@ export function FlowsPage() {
   const [steps, setSteps] = useState<Step[]>([]);
   const [loaded, setLoaded] = useState<Flow | null>(null); // the flow the steps came from
   const [loads, setLoads] = useState(0); // closes the settings of the flow before
-  const [checks, setChecks] = useState<Record<string, Check>>({});
+  const [checks, setChecks] = useState<Check[]>([]); // one for each step, in order
   const [result, setResult] = useState({ text: "", good: true });
 
   const { blocks, flows } = lists;
@@ -59,7 +59,7 @@ export function FlowsPage() {
   /** Every change makes the last check, and what was said, out of date. */
   const edit = (next: Step[]) => {
     setSteps(next);
-    setChecks({});
+    setChecks([]);
     say("", true);
   };
   const add = (task: string, at: number) => edit(insert(steps, task, at));
@@ -74,7 +74,7 @@ export function FlowsPage() {
 
   const load = (flow: Flow | null) => {
     setLoaded(flow && { ...flow, steps: flow.steps.map(saved) });
-    edit(flow ? flow.steps.map((s) => ({ ...s })) : []);
+    edit(flow ? flow.steps.map(onPage) : []);
     setName(flow?.name ?? "");
     setLoads(loads + 1);
   };
@@ -84,7 +84,7 @@ export function FlowsPage() {
     const response = await request("POST", "/api/flow-check", { project, steps: steps.map(saved) });
     if (!response) return;
     const found = (await response.json()) as Check[];
-    setChecks(Object.fromEntries(found.map((c) => [c.task, c])));
+    setChecks(found);
     const wrong = found.filter((c) => c.problems.length).length;
     say(wrong ? `${wrong} of ${steps.length} steps cannot run on ${project}.` : `Ready to run on ${project}.`, !wrong);
   };
@@ -103,7 +103,7 @@ export function FlowsPage() {
 
   const run = async () => {
     if (!project) return say("Pick a project.");
-    const skip = steps.filter((s) => s.off).map((s) => s.task);
+    const skip = steps.flatMap((s, i) => (s.off ? [i + 1] : [])); // by number, from 1
     const going = steps.filter((s) => !s.off).map((s) => title(s.task));
     if (!going.length) return say("Every step is switched off.");
     const unsaved = changed(loaded, name, steps);
@@ -158,8 +158,8 @@ export function FlowsPage() {
           <h2>Steps, run from the top</h2>
           <ol>
             {steps.map((step, index) => (
-              <StepCard key={`${loads} ${step.task}`} step={step} index={index} steps={steps} blocks={blocks}
-                        check={checks[step.task]}
+              <StepCard key={`${loads} ${step.key}`} step={step} index={index} steps={steps} blocks={blocks}
+                        check={checks[index]}
                         change={(next) => edit(steps.map((s, i) => (i === index ? next : s)))}
                         toggle={(off) => setSteps(steps.map((s, i) => (i === index ? { ...s, off } : s)))}
                         move={(to) => edit(move(steps, index, to))}

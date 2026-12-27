@@ -29,6 +29,8 @@ export interface Run {
   files: FileReport[];
   list_log: boolean;
   after_log: boolean;
+  /** What a queued run waits for. */
+  waiting?: string;
   chain?: { name: string; step: number; of: number } | null;
   output_folder?: string | null;
   library_commit?: string | null;
@@ -36,10 +38,11 @@ export interface Run {
 }
 
 export interface Status {
-  current?: Run | null;
+  running: Run[];
   queued: Run[];
   recent: Run[];
   not_shown: number;
+  revit: { in_use: number; limit: number };
 }
 
 export interface Task {

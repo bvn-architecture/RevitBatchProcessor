@@ -30,10 +30,10 @@ function TaskRow({ project, task, busy, act }: Props & { task: Task }) {
 }
 
 function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
-  const [skipped, setSkipped] = useState<string[]>([]);
+  const [skipped, setSkipped] = useState<number[]>([]); // places in the chain, as a task may be in it twice
   const run = () => {
-    const skip = chain.tasks.filter((name) => skipped.includes(name));
-    const steps = chain.tasks.filter((name) => !skip.includes(name));
+    const skip = chain.tasks.flatMap((_, i) => (skipped.includes(i) ? [i + 1] : []));
+    const steps = chain.tasks.filter((_, i) => !skipped.includes(i));
     if (!steps.length) return alert("Every step is switched off.");
     const running = steps.some((name) => busy.includes(`${project.name}: ${name}`));
     const warning = running ? "Some of it is ALREADY queued or running.\n\n" : "";
@@ -49,11 +49,11 @@ function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
       </div>
       {chain.error ? <pre className="error">{chain.error}</pre> : (
         <div className="soft">
-          {chain.tasks.map((name) => (
-            <label key={name}>
-              <input type="checkbox" checked={!skipped.includes(name)}
+          {chain.tasks.map((name, i) => (
+            <label key={i}>
+              <input type="checkbox" checked={!skipped.includes(i)}
                      onChange={(e) => setSkipped(e.target.checked
-                       ? skipped.filter((s) => s !== name) : [...skipped, name])} />
+                       ? skipped.filter((s) => s !== i) : [...skipped, i])} />
               {` ${name}  `}
             </label>
           ))}

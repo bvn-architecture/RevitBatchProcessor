@@ -41,7 +41,8 @@ struct Config {
     chains: Option<PathBuf>,
     /// Flows saved from the web page. Defaults to `flows` beside the projects folder.
     flows: Option<PathBuf>,
-    /// The most Revit instances a run may use at once. 1 if absent.
+    /// The most Revit instances at work at once, over all runs. One less than the machine's
+    /// cores if absent, and never more than that.
     max_instances: Option<u32>,
     /// Seconds between starting one instance and the next, unless a task says. 60 if absent.
     instance_stagger_s: Option<u64>,
@@ -153,7 +154,7 @@ async fn main() -> Result<()> {
         wrapper_script: std::path::absolute(config.wrapper)?,
         revit_arguments: config.viewer.then(|| "/viewer".to_string()),
         python: config.python,
-        max_instances: config.max_instances.unwrap_or(1),
+        max_instances: places(config.max_instances, num_cpus::get_physical()),
         instance_stagger: Duration::from_secs(config.instance_stagger_s.unwrap_or(60)),
     };
     ensure!(
@@ -176,6 +177,7 @@ async fn main() -> Result<()> {
         .with_context(|| format!("cannot listen on {}", config.listen))?;
     std::fs::create_dir_all(&config.data)?;
     let token = load_token(&config.data.join("token"))?;
+    let runner_places = runner.max_instances;
     let server = Server::open(Settings {
         runner,
         data_folder: std::path::absolute(&config.data)?,
@@ -186,6 +188,11 @@ async fn main() -> Result<()> {
         open_view: config.open_view,
         hosts: config.hosts,
     })?;
+    println!(
+        "Revit instances at once: {}, of {} cores.",
+        runner_places,
+        num_cpus::get_physical()
+    );
     let worker = tokio::spawn(server.clone().work());
 
     let address = listener.local_addr()?;
@@ -209,6 +216,12 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
+/// How many Revit instances may work at once: a core is left for everything else.
+fn places(wanted: Option<u32>, cores: usize) -> u32 {
+    let most = u32::try_from(cores.saturating_sub(1)).unwrap_or(u32::MAX);
+    wanted.unwrap_or(most).min(most).max(1)
+}
+
 /// The token is kept between restarts, so clients do not need updating.
 fn load_token(path: &Path) -> Result<String> {
     if let Ok(token) = std::fs::read_to_string(path) {
@@ -225,4 +238,17 @@ fn load_token(path: &Path) -> Result<String> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     std::io::Write::write_all(&mut options.open(path)?, token.as_bytes())?;
     Ok(token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::places;
+
+    #[test]
+    fn a_core_is_left_free() {
+        assert_eq!(places(None, 4), 3);
+        assert_eq!(places(Some(8), 4), 3);
+        assert_eq!(places(Some(2), 8), 2);
+        assert_eq!(places(None, 1), 1);
+    }
 }

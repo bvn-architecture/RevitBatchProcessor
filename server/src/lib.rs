@@ -9,4 +9,5 @@ pub mod provider;
 pub mod report;
 pub mod runner;
 pub mod server;
+pub mod slots;
 pub mod task;

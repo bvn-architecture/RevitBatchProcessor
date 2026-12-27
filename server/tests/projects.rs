@@ -101,13 +101,17 @@ fn setup() -> tempfile::TempDir {
 }
 
 fn open(folder: &Path, open_view: bool) -> Arc<Server> {
+    open_with_places(folder, open_view, 4)
+}
+
+fn open_with_places(folder: &Path, open_view: bool, places: u32) -> Arc<Server> {
     Server::open(Settings {
         runner: RunnerConfig {
             batchrvt: env!("CARGO_BIN_EXE_fake-batchrvt").into(),
             wrapper_script: concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/task_wrapper.py").into(),
             revit_arguments: None,
             python: Some("/bin/sh".into()),
-            max_instances: 4,
+            max_instances: places,
             instance_stagger: std::time::Duration::ZERO,
         },
         data_folder: folder.join("data"),
@@ -622,10 +626,6 @@ async fn a_flow_is_saved_checked_and_run() {
     for (name, body) in [
         ("a.b", steps.clone()),
         ("empty", json!({"steps": []})),
-        (
-            "twice",
-            json!({"steps": [{"task": "gather"}, {"task": "gather"}]}),
-        ),
         ("unknown", json!({"steps": [{"task": "nope"}]})),
     ] {
         let url = format!("/api/flows/{name}");
@@ -691,8 +691,8 @@ async fn a_flow_is_saved_checked_and_run() {
     );
 }
 
-#[tokio::test]
-async fn a_gathering_step_hands_its_files_to_later_steps() {
+/// Adds a task which gathers the files of a folder, and one which processes them.
+fn setup_gathering() -> tempfile::TempDir {
     let folder = setup();
     let at = |p: &str| folder.path().join(p);
     // lists the folder named by the step, or nothing
@@ -713,6 +713,12 @@ async fn a_gathering_step_hands_its_files_to_later_steps() {
         &at("library/_tasks/process.json"),
         &json!({"uses_files": "gathered", "scripts": ["export/export.py"]}).to_string(),
     );
+    folder
+}
+
+#[tokio::test]
+async fn a_gathering_step_hands_its_files_to_later_steps() {
+    let folder = setup_gathering();
     let server = open(folder.path(), false);
     let app = router(server.clone());
     tokio::spawn(server.clone().work());
@@ -808,4 +814,133 @@ async fn project_settings_are_read_checked_and_saved() {
     let (_, scripts) = Call::new("GET", "/api/library/scripts").send(&app).await;
     let scripts = scripts.to_string();
     assert!(scripts.contains("export/export.py"), "{scripts}");
+}
+
+#[tokio::test]
+async fn a_task_can_be_in_a_flow_twice_and_either_left_out() {
+    let folder = setup_gathering();
+    let server = open(folder.path(), false);
+    let app = router(server.clone());
+    tokio::spawn(server.clone().work());
+    // the second selection finds nothing
+    let steps = json!([{"task": "gather", "values": {"gather_folder": "chosen"}},
+                       {"task": "process"}, {"task": "gather"}, {"task": "process"}]);
+    let (status, said) = put(&app, "/api/flows/again", json!({ "steps": steps })).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{said}");
+    let url = "/api/projects/house/flows/again/run";
+
+    for (skip, last) in [
+        (json!([]), "nothing_to_do"),
+        // without the second selection, the step after it takes the first one's list
+        (json!([3]), "succeeded"),
+    ] {
+        let (status, created) = post(&app, url, json!({ "skip": skip })).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let ids = created["ids"].as_array().unwrap();
+        let run = finished(&app, ids.last().unwrap().as_str().unwrap()).await;
+        assert_eq!(run["state"], last, "{skip}: {run}");
+    }
+    // a name leaves out every step of that task, so there is no list at all
+    for skip in [json!(["gather"]), json!([5]), json!(["nope"])] {
+        let (status, _) = post(&app, url, json!({ "skip": skip })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{skip}");
+    }
+}
+
+/// Projects whose files succeed only if two are being worked on at once.
+fn setup_meeting() -> tempfile::TempDir {
+    let folder = setup();
+    let at = |p: &str| folder.path().join(p);
+    for (task, set, instances) in [("meet", "m", 1), ("meet-too", "n", 1), ("pair", "m", 2)] {
+        write(
+            &at(&format!("library/_tasks/{task}.json")),
+            &json!({"uses_files": set, "scripts": ["export/export.py"],
+                    "instances": instances, "timeouts": {"per_file_s": 30}})
+            .to_string(),
+        );
+    }
+    for (name, other) in [("one", "two"), ("two", "one"), ("three", "one")] {
+        write(&at(&format!("root/meet/{name}.rvt")), "meet");
+        write(
+            &at(&format!("projects/{name}.json")),
+            &json!({"revit_version": 2026, "root": at("root"),
+                    "files": {"m": {"list": [format!("meet/{name}.rvt")]},
+                              "n": {"list": [format!("meet/{other}.rvt")]}},
+                    "tasks": ["meet", "meet-too", "pair"]})
+            .to_string(),
+        );
+    }
+    folder
+}
+
+async fn meet<const N: usize>(app: &Router, runs: [(&str, &str); N]) -> [String; N] {
+    let mut ids = Vec::new();
+    for (project, task) in runs {
+        let url = format!("/api/projects/{project}/tasks/{task}/run");
+        let (status, created) = post(app, &url, json!({})).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        ids.push(created["id"].as_str().unwrap().to_string());
+    }
+    ids.try_into().unwrap()
+}
+
+#[tokio::test]
+async fn runs_of_different_projects_go_side_by_side() {
+    let folder = setup_meeting();
+    let server = open(folder.path(), false);
+    let app = router(server.clone());
+    let ids = meet(&app, [("one", "meet"), ("two", "meet")]).await;
+    tokio::spawn(server.clone().work());
+    for id in ids {
+        assert_eq!(finished(&app, &id).await["state"], "succeeded");
+    }
+}
+
+/// The status once the run `id` is running.
+async fn while_running(app: &Router, id: &str) -> Value {
+    for _ in 0..100 {
+        let (_, status) = Call::new("GET", "/api/status").send(app).await;
+        if status["running"][0]["id"] == id {
+            return status;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("run {id} was not seen running");
+}
+
+#[tokio::test]
+async fn runs_wait_for_their_project_and_for_room() {
+    for (second, places, waits_for) in [
+        (("one", "meet-too"), 4, "the run before it on one"),
+        (("two", "meet"), 1, "a free Revit instance"),
+    ] {
+        let folder = setup_meeting();
+        let server = open_with_places(folder.path(), false, places);
+        let app = router(server.clone());
+        let ids = meet(&app, [("one", "meet"), second]).await;
+        tokio::spawn(server.clone().work());
+        let status = while_running(&app, &ids[0]).await;
+        assert_eq!(status["queued"][0]["waiting"], waits_for, "{status}");
+        assert_eq!(status["revit"]["in_use"], 1);
+        assert_eq!(status["revit"]["limit"], places);
+        // alone, the first one gives up waiting for the other
+        assert_eq!(finished(&app, &ids[0]).await["state"], "failed");
+        assert_eq!(finished(&app, &ids[1]).await["state"], "succeeded");
+    }
+}
+
+#[tokio::test]
+async fn a_run_waits_for_all_its_instances_and_is_not_overtaken() {
+    let folder = setup_meeting();
+    // one place is left, which the second run cannot use and the third must not take
+    let server = open_with_places(folder.path(), false, 2);
+    let app = router(server.clone());
+    let ids = meet(&app, [("one", "meet"), ("two", "pair"), ("three", "meet")]).await;
+    tokio::spawn(server.clone().work());
+    let status = while_running(&app, &ids[0]).await;
+    assert_eq!(status["running"].as_array().unwrap().len(), 1, "{status}");
+    assert_eq!(status["queued"][0]["waiting"], "2 free Revit instances");
+    for id in ids {
+        finished(&app, &id).await;
+    }
 }

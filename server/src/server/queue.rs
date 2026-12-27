@@ -1,42 +1,103 @@
-//! The queue: taking runs in, running them oldest first, and cancelling them.
+//! The queue: taking runs in, starting them oldest first, and cancelling them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::http::StatusCode;
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use super::{interrupt, queued_report, Entry, History, Server};
 use crate::report::{FileState, Report, RunState};
 use crate::runner;
+use crate::slots::Places;
 use crate::task::{ChainStep, FileSource, RunContext, Task};
 
+/// A run which is about to start.
+struct Next {
+    id: String,
+    task: Task,
+    cancel: CancellationToken,
+    /// Its places for Revit, if it needs any.
+    places: Option<Places>,
+}
+
+/// What a run must not overlap with. Tasks sent as they are, without a project, could touch
+/// anything, so they share one.
+pub(super) fn project_of(task: &Task) -> String {
+    let context = task.context.as_ref();
+    context.map(|c| c.project.clone()).unwrap_or_default()
+}
+
 impl Server {
-    /// Processes the queue until [`Server::shut_down`].
+    /// Processes the queue until [`Server::shut_down`]. Runs of different projects go side
+    /// by side while there are places for Revit; see [`Server::next_run`].
     pub async fn work(self: Arc<Self>) {
+        let mut going = JoinSet::new();
         while !self.shutdown.is_cancelled() {
             self.skip_broken_chains();
-            let next = self
-                .runs
-                .lock()
-                .unwrap()
-                .iter_mut()
-                .find(|(_, e)| e.report.state == RunState::Queued)
-                .map(|(id, entry)| {
-                    entry.report.state = RunState::Running;
-                    entry.cancel = self.shutdown.child_token();
-                    (id.clone(), entry.task.clone(), entry.cancel.clone())
+            while let Some(next) = self.next_run() {
+                let server = self.clone();
+                going.spawn(async move {
+                    server
+                        .run_one(&next.id, &next.task, &next.cancel, next.places)
+                        .await;
+                    server.wake.notify_one();
                 });
-            match next {
-                Some((id, task, cancel)) => self.run_one(&id, &task, &cancel).await,
-                None => tokio::select! {
-                    _ = self.wake.notified() => {}
-                    _ = self.shutdown.cancelled() => {}
-                },
+            }
+            tokio::select! {
+                _ = self.wake.notified() => {}
+                _ = self.shutdown.cancelled() => {}
+                Some(_) = going.join_next() => {}
             }
         }
+        while going.join_next().await.is_some() {}
+    }
+
+    /// The oldest run which can start now, marked as running. Runs of one project never
+    /// overlap, as a later one may read what an earlier one writes, or open the same
+    /// models. A run which needs Revit starts only when there is room for all its
+    /// instances, and none which came later gets in ahead of it.
+    fn next_run(&self) -> Option<Next> {
+        let mut runs = self.runs.lock().unwrap();
+        let mut busy: BTreeSet<String> = runs
+            .values()
+            .filter(|e| e.report.state == RunState::Running)
+            .map(|e| project_of(&e.task))
+            .collect();
+        let mut waiting_for_room = false;
+        for (id, entry) in runs.iter_mut() {
+            if entry.report.state != RunState::Queued {
+                continue;
+            }
+            // whether it starts or not, later runs of its project wait for it
+            if !busy.insert(project_of(&entry.task)) {
+                continue;
+            }
+            let places = if entry.task.gather {
+                None
+            } else if waiting_for_room {
+                continue;
+            } else {
+                let places = self.slots.reserve(entry.task.instances);
+                if places.is_none() {
+                    waiting_for_room = true;
+                    continue;
+                }
+                places
+            };
+            entry.report.state = RunState::Running;
+            entry.cancel = self.shutdown.child_token();
+            return Some(Next {
+                id: id.clone(),
+                task: entry.task.clone(),
+                cancel: entry.cancel.clone(),
+                places,
+            });
+        }
+        None
     }
 
     /// Marks the queued steps whose chain cannot carry on. Ids are in step order, so a
@@ -110,7 +171,13 @@ impl Server {
         outputs
     }
 
-    async fn run_one(&self, id: &str, task: &Task, cancel: &CancellationToken) {
+    async fn run_one(
+        &self,
+        id: &str,
+        task: &Task,
+        cancel: &CancellationToken,
+        places: Option<Places>,
+    ) {
         let mut task = task.clone();
         if let Some(context) = &mut task.context {
             context.outputs = self.outputs(context);
@@ -121,7 +188,9 @@ impl Server {
         let result = match self.check(task) {
             Ok(()) => {
                 let update = |report: &Report| self.store(id, report.clone());
-                runner::run_observed(&self.settings.runner, task, &work, cancel, &update).await
+                let config = &self.settings.runner;
+                runner::run_in_slots(config, task, &work, cancel, &update, &self.slots, places)
+                    .await
             }
             Err(message) => Err(anyhow::anyhow!(message)),
         };

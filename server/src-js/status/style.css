@@ -1,6 +1,6 @@
 .status-page { max-width: 56rem; }
 .status-page h2 { margin-top: 2rem; }
-.status-page .card { padding: 1rem; }
+.status-page .card { padding: 1rem; margin-bottom: .5rem; }
 .status-page .row { flex-wrap: wrap; }
 .status-page .block { display: block; }
 .status-page .filter { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }

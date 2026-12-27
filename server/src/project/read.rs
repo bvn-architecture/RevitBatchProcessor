@@ -55,12 +55,6 @@ impl Catalogue {
     pub fn chain(&self, name: &str) -> Result<Chain> {
         let chain: Chain = load(&self.chains, name)?;
         ensure!(!chain.tasks.is_empty(), "the chain has no tasks");
-        for (i, task) in chain.tasks.iter().enumerate() {
-            ensure!(
-                !chain.tasks[..i].contains(task),
-                "the chain lists the task {task} twice"
-            );
-        }
         Ok(chain)
     }
 

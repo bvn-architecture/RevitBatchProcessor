@@ -9,8 +9,9 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::attempt::{run_file, Attempt};
-use super::{publish, RunnerConfig, POLL_INTERVAL};
+use super::{publish, RunnerConfig};
 use crate::report::{Activity, FileState, Report};
+use crate::slots::Slots;
 use crate::task::{Task, Then};
 
 /// The files of one run, shared by the Revit instances working through them.
@@ -26,6 +27,9 @@ pub(super) struct Files<'a> {
     /// The index of the next file nobody has taken.
     pub(super) next: AtomicUsize,
     pub(super) aborted: AtomicBool,
+    pub(super) slots: &'a Slots,
+    /// Cancelled when there is no file left to take, so that no instance waits to start.
+    pub(super) no_more: CancellationToken,
 }
 
 impl Files<'_> {
@@ -43,27 +47,42 @@ impl Files<'_> {
             || self.aborted.load(Ordering::SeqCst)
     }
 
-    /// One instance: takes files until there are none left. `instance` counts from 0 and
-    /// sets how long it waits first, so that Revit is not started several times at once.
-    pub(super) async fn work(&self, instance: u32) {
-        let stagger = self
+    /// One instance: takes files until there are none left. Revit is not started several
+    /// times at once, so each waits for its turn first.
+    pub(super) async fn work(&self) {
+        let count = self.change(|report| report.files.len());
+        let gap = self
             .task
             .instance_stagger_s
             .map_or(self.config.instance_stagger, Duration::from_secs);
-        let start = Instant::now() + stagger.saturating_mul(instance);
-        let count = self.change(|report| report.files.len());
-        while Instant::now() < start {
-            if self.stopping() || self.next.load(Ordering::SeqCst) >= count {
-                return;
-            }
-            tokio::time::sleep(POLL_INTERVAL.min(start - Instant::now())).await;
-        }
+        let _working = tokio::select! {
+            working = self.slots.turn(gap) => working,
+            _ = self.given_up() => return,
+        };
         while !self.stopping() {
             let index = self.next.fetch_add(1, Ordering::SeqCst);
+            if index + 1 >= count {
+                self.no_more.cancel();
+            }
             if index >= count {
                 break;
             }
             self.one(index).await;
+        }
+    }
+
+    /// Returns when an instance which has not started should not.
+    async fn given_up(&self) {
+        let deadline = async {
+            match self.deadline {
+                Some(deadline) => tokio::time::sleep_until(deadline).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            _ = self.no_more.cancelled() => {}
+            _ = self.cancel.cancelled() => {}
+            _ = deadline => {}
         }
     }
 
@@ -124,6 +143,7 @@ impl Files<'_> {
         let failed = self.change(|report| report.files[index].state != FileState::Succeeded);
         if failed && task.on_failure.then == Then::AbortTask && !self.cancel.is_cancelled() {
             self.aborted.store(true, Ordering::SeqCst);
+            self.no_more.cancel();
         }
     }
 }

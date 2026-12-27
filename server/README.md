@@ -88,13 +88,27 @@ the project lacks can be added where it is pointed out. Saving needs the token. 
 rewritten, and the one before is kept as `<name>.json.bak`; if it was changed by someone else
 since it was opened, the save is refused. Projects are not deleted or renamed from the page.
 
+## The queue
+
+Runs start oldest first. Several go at once when there is room, with these rules:
+
+- **Room.** `max_instances` Revit instances work at once, over all runs: one less than the
+  machine's physical cores if it is not set, and never more than that. A run starts only when
+  there is room for all the instances it asks for, and later ones do not get in ahead of it.
+- **Project.** Runs of one project never overlap, as a later one may read what an earlier one
+  writes, or open the same models. Tasks sent without a project count as one.
+- A gathering task needs no Revit. A live session takes one place until it ends.
+
+The status page says what each queued run is waiting for.
+
 ## Chains
 
 A chain is a file in the library's `_chains` folder: `{ "tasks": ["family-report",
 "save-missing-families"] }`. A project offers it by listing it under `"chains"`, and needs the
 file sets and values of every step.
 
-Each step is queued as its own run, and nothing else comes between them. A step which does not
+A task may be in a chain or flow more than once. Each step takes what the nearest step before it
+gathered. Each step is queued as its own run, and no other run of the project comes between them. A step which does not
 succeed stops the chain: the later ones are `skipped`. A step whose file list script chooses no
 files is `nothing_to_do`, and the chain carries on. Steps can be switched off when starting.
 
@@ -137,7 +151,7 @@ as far as it goes. The rules are in `src-js/status/logview/parser.ts`.
 ## Several Revit instances
 
 A task with `"instances": 4` has that many Revit instances take files from one queue, up to the
-server's `max_instances` (1 unless set) and started some seconds apart: `instance_stagger_s` in
+server's `max_instances` (see [The queue](#the-queue)) and started some seconds apart: `instance_stagger_s` in
 the task, otherwise in the server settings, otherwise 60. The scripts
 must be able to write their output side by side.
 
@@ -235,7 +249,7 @@ Send `Authorization: Bearer <token>`.
 | `GET /api/runs/{id}/list/console?from=` | Output of a file list script |
 | `GET /api/projects` | Projects and their tasks, with what is wrong with any of them |
 | `POST /api/projects/{project}/tasks/{task}/run` | Queue a project's task |
-| `POST /api/projects/{project}/chains/{chain}/run` | Queue a chain; `{"skip": ["task"]}` leaves steps out |
+| `POST /api/projects/{project}/chains/{chain}/run` | Queue a chain; `{"skip": [3, "task"]}` leaves out step 3, counting from 1, and every step of `task` |
 | `PUT`, `GET`, `DELETE /api/projects/{project}/scripts/{path}.py` | Send, read or remove a script |
 | `GET /api/projects/{project}/scripts` | List the scripts sent for a project |
 | `POST /api/projects/{project}/session` | Start a live session: `{"file": "relative.rvt"}`, optionally `open`, `idle_minutes`, `request_seconds` |
@@ -246,7 +260,7 @@ Send `Authorization: Bearer <token>`.
 | `GET /api/flows` | Saved flows and the library's chains |
 | `PUT`, `DELETE /api/flows/{name}` | Save or delete a flow: `{"steps": [{"task": "name"}]}` |
 | `POST /api/flow-check` | `{"project": "name", "steps": [...]}`: what would stop it |
-| `POST /api/projects/{project}/flows/{name}/run` | Run one; `{"skip": ["task"]}` leaves steps out |
+| `POST /api/projects/{project}/flows/{name}/run` | Run one; `skip` as for a chain |
 | `GET /api/projects/{project}/settings` | A project's file, its `revision`, and the `problems` of its tasks |
 | `PUT /api/projects/{project}/settings` | Save it: `{"project": {…}, "revision": "…"}`, without `revision` for a new one |
 | `GET /api/library/scripts` | The library's scripts |
