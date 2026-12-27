@@ -71,7 +71,8 @@ one central file opened detached with worksets closed.
 | First test script for Windows | Done | `server/first-test/` |
 | Fake `BatchRvt` and automated tests | Done | `cargo test` in `server/` |
 | Automated Windows build and tests | Not started | |
-| Installer and start at logon | Not started | |
+| Start and stop the server from another computer | In progress | Scheduled task and `server/remote/`; not yet started through it |
+| Installer and start at logon | In progress | `setup-task.ps1 -AtLogon` registers it; no installer |
 | User documentation | In progress | `server/README.md` |
 
 ## Later

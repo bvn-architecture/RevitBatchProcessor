@@ -20,7 +20,7 @@ status page checks have not been run.
 | 2 | Run real scripts | See below | A clone of SampleCodeRevitBatchProcessor on the VM, IronPython 3.4, the Navisworks NWC exporter |
 | 3 | Failure notification | Alert when a file or task fails | Choice of email, Teams or other webhook, or command; account details kept on the Windows machine |
 | 4 | Pre-task scripts | Run steps outside Revit before a task. Post-task (`after`) scripts were built in step 2 | Examples of what they should do |
-| 5 | Unattended running | Start the server at logon; install and update guide | The machine it will live on, an account which stays logged in, a clean set of add-ins |
+| 5 | Unattended running | Start the server at logon (scheduled task built, see the server README); install and update guide | The machine it will live on, an account which stays logged in, a clean set of add-ins |
 | 6 | Windows build and tests | Build and test automatically | GitHub Actions enabled on the fork |
 | 7 | Scheduling | Timed and recurring tasks | Which schedules are needed; what happens to a run missed while the machine was off |
 | 8 | Parallel sessions (optional) | Several Revit instances, started with a delay | Enough memory, a licence position which allows it, how many |

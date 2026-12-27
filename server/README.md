@@ -37,6 +37,28 @@ Revit machine, then `step1/run_tests.py` on the other one. See the
 Real scripts from SampleCodeRevitBatchProcessor, with `step2/connect.ps1` and
 `step2/run_tests.py`. See the [plan](../docs/task_server_plan.md#step-2-real-scripts).
 
+## Starting and stopping from another computer
+
+For a Revit machine reached over SSH (Windows' OpenSSH Server, with a key). On the Revit
+machine, once, from `server\remote`:
+
+```
+powershell -ExecutionPolicy Bypass -File setup-task.ps1 -SampleRepo <sample repo> -Model <model.rvt>
+```
+
+It registers the scheduled task `rbp-task-server`, which starts the server in the logged-on
+desktop (`-AtLogon` also starts it at logon). It currently runs the step 2 setup. Then, on the
+other computer, from `server/remote`:
+
+```
+python3 vm.py user@host up       # pull, build, (re)start, open a tunnel to port 8741
+python3 vm.py user@host status
+python3 vm.py user@host down
+```
+
+`up` and `down` refuse while a task is running, unless given `--force`. You must stay logged on
+to the Revit machine.
+
 ## Server
 
 ```
