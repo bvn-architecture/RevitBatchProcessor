@@ -33,7 +33,8 @@ foreach ($name in "RevitVersion", "Port") {
 }
 if ($Licensed) { $arguments += " -Licensed" }
 
-$user = "$env:USERDOMAIN\$env:USERNAME"
+# not $env:USERDOMAIN, which is WORKGROUP in an SSH session and then matches no account
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $task = @{
     TaskName  = $TaskName
     Action    = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $arguments
@@ -44,5 +45,5 @@ $task = @{
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
 }
 if ($AtLogon) { $task.Trigger = New-ScheduledTaskTrigger -AtLogOn -User $user }
-Register-ScheduledTask @task -Force | Out-Null
+Register-ScheduledTask @task -Force -ErrorAction Stop | Out-Null
 Write-Host "Registered the task '$TaskName' for $user."

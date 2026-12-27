@@ -81,7 +81,7 @@ def up(remote, pull):
     print("Starting the server (it is built first)...")
     remote.ps(
         "Remove-Item server\\step2\\data\\vm.json -ErrorAction SilentlyContinue\n"
-        "Start-ScheduledTask -TaskName %s" % TASK
+        "Start-ScheduledTask -TaskName %s -ErrorAction Stop" % TASK
     )
     end = time.time() + 900
     while True:
