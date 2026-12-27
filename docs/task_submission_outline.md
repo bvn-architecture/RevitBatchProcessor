@@ -1,6 +1,7 @@
 # Projects and tasks: outline
 
 Written 27 December 2026. A proposal: nothing here is built yet.
+It supports Revit 2026 onwards only, and assumes scripts are updated to work within the server.
 
 ## Problem
 
@@ -44,7 +45,7 @@ A task (one file, used by many projects):
   "name": "export-nwc",
   "uses_files": "models",
   "needs_values": ["view_prefix"],
-  "scripts": ["export_nwc.py"],
+  "scripts": ["export_nwc/export_nwc.py"],
   "open": { "worksets": "open_all" }
 }
 ```
@@ -52,22 +53,42 @@ A task (one file, used by many projects):
 Paths in a project are relative to its `root`. A project can give values, but cannot change a
 task's scripts or time limits, so there is one place to look for each setting.
 
+## Script library
+
+One folder of scripts, used by every project, so a fix is made once.
+
+| Point | Suggestion |
+|---|---|
+| Where | Its own private repository beside the server, set once in the server settings. A fix then needs no rebuild, and office scripts stay out of this public fork |
+| How tasks name scripts | Relative to the library: `export_nwc/export_nwc.py` |
+| A version of its own | Only where needed: `export_nwc/2027/export_nwc.py` is used for Revit 2027, otherwise `export_nwc/export_nwc.py` |
+| Shared libraries (duHast) | The server settings name one folder per Revit version. Tasks and projects do not mention it |
+| Updating | `vm.py up` pulls the library as well as the server |
+| Each run | Copies the task's script folder and runs the copy, noting the library's git commit. A fix applies from the next run, and what ran is on record |
+
+A project must state its Revit version, so that the server can choose before starting.
+
+A bad fix reaches every project at once. Git rolls it back; pinning a project to an older
+version is left until it is needed.
+
 ## Folders (under discussion)
 
-A script gets its folders from the server and builds on them, instead of holding its own paths.
+A script asks the server for its folders and builds on them. It holds no paths of its own.
 
 | Folder | Suggestion |
 |---|---|
 | Source | The project's `root`. File sets are found under it |
 | Output | `<root>\_Output\<task>\<date_time>` for each run, or under a separate `output` folder if the project names one |
-| Server's own records | Logs, console output and reports stay in the server's data folder, as now |
+| Server's own records | Logs, console output, reports and the script copies stay in the server's data folder |
 
-The server creates the run's output folder and tells every script, inside Revit and after, through
-environment variables: `RBP_PROJECT_ROOT`, `RBP_OUTPUT_FOLDER` and one for each value. A script
-which falls back to its own default when they are absent still works in the RBP window:
+The server creates the output folder before the run. Scripts, inside Revit and after, read it
+from a small module the server provides:
 
 ```python
-output = os.environ.get("RBP_OUTPUT_FOLDER", r"C:\temp")
+import rbp
+
+ifc_folder = os.path.join(rbp.output_folder, "IFC")
+prefix = rbp.value("view_prefix")
 ```
 
 ## Planned features
@@ -76,22 +97,23 @@ output = os.environ.get("RBP_OUTPUT_FOLDER", r"C:\temp")
 
 | # | Feature | What it means |
 |---|---|---|
-| 1 | Server settings file | RBP folder, script folders, project and task folders, Python and viewer mode, so starting the server no longer depends on the step 2 test setup |
+| 1 | Server settings file | RBP folder, script library, libraries per Revit version, project and task folders, Python and viewer mode, so starting the server no longer depends on the step 2 test setup |
 | 2 | Project and task files | Read from their folders. A file with a mistake is listed with the reason, not hidden |
 | 3 | Check before starting | A project without a file set or value which the task needs is refused at once, not after Revit has opened |
-| 4 | Folders for scripts | The variables above, and a fresh output folder for each run |
-| 5 | Run from the page | Pick a project, see its tasks, press Run |
-| 6 | Run from another computer | `vm.py <host> projects`, `vm.py <host> run <project> <task>` |
-| 7 | Run again | Repeat a run, or only its files which did not succeed |
-| 8 | Change the two sample scripts | The export and the family report read their folders from the server |
+| 4 | Script library | Versions by folder, and a copy of the scripts for each run |
+| 5 | Project details for scripts | The `rbp` module, and a fresh output folder for each run |
+| 6 | Run from the page | Pick a project, see its tasks, press Run |
+| 7 | Run from another computer | `vm.py <host> projects`, `vm.py <host> run <project> <task>` |
+| 8 | Run again | Repeat a run, or only its files which did not succeed |
+| 9 | Move the two sample scripts | The export and the family report go into the library and use `rbp` |
 
 ### Stage 2: later, if wanted
 
 | # | Feature | What it means |
 |---|---|---|
-| 9 | Preview | Show which files a run would process, without opening Revit |
-| 10 | Latest output | A `latest` folder beside the dated ones, replaced after a successful run |
-| 11 | Create and edit in the page | Forms instead of writing JSON |
+| 10 | Preview | Show which files a run would process, without opening Revit |
+| 11 | Latest output | A `latest` folder beside the dated ones, replaced after a successful run |
+| 12 | Create and edit in the page | Forms instead of writing JSON |
 
 Scheduling (step 7 of [the plan](task_server_plan.md)) would start a project and task in the same way.
 
@@ -103,15 +125,17 @@ Scheduling (step 7 of [the plan](task_server_plan.md)) would start a project and
 
 ## Things to watch
 
-- **Scripts need one change each** to be independent of the project. The server cannot redirect a
-  path which is written into a script.
-- **A project's Revit version** needs that Revit and a matching RBP build on the machine. Only
-  2026 has been run so far.
+- **Each script needs one change** to run here. The server cannot redirect a path which is
+  written into a script.
+- **Scripts which find folders from their own location**, such as the family report, must use
+  `rbp` instead, as they run from a copy.
 
 ## To decide
 
 | Question | Suggestion |
 |---|---|
-| Where should project and task files live? | A folder outside this repository, version controlled with your scripts |
+| Where should project and task files live? | In the script library repository, in their own folders |
 | Output inside the source folder, or separate? | Inside by default, separate where the source is shared or read-only |
+| Do tasks need another task's output, as the flows of The Chain do? | If so, the server must tell a task where an earlier one wrote |
+| Does anything read results from a fixed location? | If so, add the `latest` folder to stage 1 |
 | What does a real project's output folder structure look like? | An example would settle the output pattern |
