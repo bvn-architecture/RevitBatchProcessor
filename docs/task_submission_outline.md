@@ -71,6 +71,20 @@ A project must state its Revit version, so that the server can choose before sta
 A bad fix reaches every project at once. Git rolls it back; pinning a project to an older
 version is left until it is needed.
 
+## Network access, API and MCP
+
+| Point | Suggestion |
+|---|---|
+| Watching | Any machine on the local network opens the web page, with no login: status, queue, history and console output |
+| Starting and cancelling | Still needs the access token, entered once in the browser. Without it, anyone on the network could run scripts which change models |
+| Local network only | The server refuses addresses outside it, and the Windows Firewall rule allows the local subnet only. No port forwarding on the router |
+| Requests from web pages | The server checks the address a browser used to reach it, so another web site cannot read it through a visitor's browser |
+| API | The HTTP API which exists now, with projects and tasks added |
+| MCP | The same abilities for AI assistants: list projects and tasks, read status and console output, and with the token, start and cancel runs |
+
+There is no encryption, so the token and everything shown can be read by someone watching the
+network. A Revit machine which is a virtual machine needs bridged networking to be reached.
+
 ## File lists from scripts
 
 Besides a fixed list and a folder, a file set can be built by a script in the library. It runs
@@ -137,23 +151,26 @@ prefix = rbp.value("view_prefix")
 | 8 | Run again | Repeat a run, or only its files which did not succeed |
 | 9 | Move the two sample scripts | The export and the family report go into the library and use `rbp` |
 | 10 | File lists from scripts | The third kind of file set |
+| 11 | Watch from the network | The web page and read-only API, open on the local network |
 
 ### Stage 2: what The Chain needs, then the rest
 
 | # | Feature | What it means |
 |---|---|---|
-| 11 | Chains | Tasks in sequence, passing results on |
-| 12 | Parallel Revit instances | Each takes the next file from a shared queue, started some time apart |
-| 13 | Reuse a Revit session | Several files per Revit start, for large family libraries |
-| 14 | Preview | Show which files a run would process, without opening Revit |
-| 15 | Create and edit in the page | Forms instead of writing JSON |
+| 12 | Chains | Tasks in sequence, passing results on |
+| 13 | Parallel Revit instances | Each takes the next file from a shared queue, started some time apart |
+| 14 | Reuse a Revit session | Several files per Revit start, for large family libraries |
+| 15 | MCP server | For AI assistants |
+| 16 | Preview | Show which files a run would process, without opening Revit |
+| 17 | Create and edit in the page | Forms instead of writing JSON |
 
 Scheduling (step 7 of [the plan](task_server_plan.md)) would start a project and task in the same way.
 
 ## Not included
 
 - Scheduling and notifications.
-- User accounts. The single access token stays.
+- User accounts. A single access token protects starting and cancelling.
+- Access from outside the local network.
 - Serving results at a fixed location for other tools to read.
 - Stopping a script from writing outside its output folder.
 
