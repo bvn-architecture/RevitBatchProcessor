@@ -1,0 +1,282 @@
+//! Running a project's task through the API. A shell stands in for Python.
+#![cfg(unix)]
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::{to_bytes, Body};
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode};
+use axum::Router;
+use rbp_server::project::Catalogue;
+use rbp_server::runner::RunnerConfig;
+use rbp_server::server::{router, Server, Settings};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+fn write(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// A library, two task templates and a project whose models behave as their contents say.
+fn setup() -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |p: &str| folder.path().join(p);
+    write(&at("library/export/export.py"), "plain");
+    write(&at("library/export/2027/export.py"), "for 2027");
+    write(&at("library/export/helper.py"), "");
+    write(
+        &at("library/export/select.py"),
+        "out=$(grep '^files_out=' \"$RBP_CONTEXT\" | cut -d= -f2-)\necho chosen/ok.rvt > \"$out\"\n",
+    );
+    write(&at("library/export/report.py"), "cat \"$RBP_CONTEXT\"\n");
+    write(
+        &at("library/_tasks/export.json"),
+        &json!({"uses_files": "models", "needs_values": ["prefix"],
+                "scripts": ["export/export.py"], "after": ["export/report.py"]})
+        .to_string(),
+    );
+    write(
+        &at("library/_tasks/chosen.json"),
+        &json!({"uses_files": "chosen", "scripts": ["export/export.py"]}).to_string(),
+    );
+    write(&at("root/models/a.rvt"), "ok");
+    write(&at("root/models/b.rvt"), "error");
+    write(&at("root/chosen/ok.rvt"), "ok");
+    write(&at("shared/helper.py"), "");
+    write(
+        &at("projects/house.json"),
+        &json!({"revit_version": 2026, "root": at("root"),
+                "files": {"models": {"folder": {"path": "models"}},
+                          "chosen": {"script": "export/select.py"}},
+                "values": {"prefix": "NWC"},
+                "tasks": ["export", "chosen", "missing"]})
+        .to_string(),
+    );
+    write(&at("projects/broken.json"), "{");
+    folder
+}
+
+fn open(folder: &Path, open_view: bool) -> Arc<Server> {
+    Server::open(Settings {
+        runner: RunnerConfig {
+            batchrvt: env!("CARGO_BIN_EXE_fake-batchrvt").into(),
+            wrapper_script: concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/task_wrapper.py").into(),
+            revit_arguments: None,
+            python: Some("/bin/sh".into()),
+        },
+        data_folder: folder.join("data"),
+        script_roots: Vec::new(),
+        allow_commands: false,
+        token: "secret".into(),
+        catalogue: Some(Catalogue {
+            projects: folder.join("projects"),
+            tasks: folder.join("library/_tasks"),
+            library: folder.join("library"),
+            libraries: [(2026, vec![folder.join("shared")])].into(),
+        }),
+        open_view,
+        hosts: Vec::new(),
+    })
+    .unwrap()
+}
+
+struct Call<'a> {
+    method: &'a str,
+    url: &'a str,
+    token: bool,
+    host: &'a str,
+    peer: &'a str,
+    body: Option<Value>,
+}
+
+impl<'a> Call<'a> {
+    fn new(method: &'a str, url: &'a str) -> Self {
+        Self {
+            method,
+            url,
+            token: true,
+            host: "localhost:8741",
+            peer: "127.0.0.1:5000",
+            body: None,
+        }
+    }
+
+    async fn send(self, app: &Router) -> (StatusCode, Value) {
+        let mut request = Request::builder()
+            .method(self.method)
+            .uri(self.url)
+            .header("host", self.host);
+        if self.token {
+            request = request.header("authorization", "Bearer secret");
+        }
+        if self.body.is_some() {
+            request = request.header("content-type", "application/json");
+        }
+        let body = self
+            .body
+            .map_or(Body::empty(), |b| Body::from(b.to_string()));
+        let mut request = request.body(body).unwrap();
+        let peer: SocketAddr = self.peer.parse().unwrap();
+        request.extensions_mut().insert(ConnectInfo(peer));
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+}
+
+async fn finished(app: &Router, id: &str) -> Value {
+    for _ in 0..200 {
+        let url = format!("/api/runs/{id}");
+        let (_, run) = Call::new("GET", &url).send(app).await;
+        if !["queued", "running"].contains(&run["state"].as_str().unwrap()) {
+            return run;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("run {id} did not finish");
+}
+
+async fn start(app: &Router, url: &str, body: Option<Value>) -> Value {
+    let mut call = Call::new("POST", url);
+    call.body = body;
+    let (status, created) = call.send(app).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    finished(app, created["id"].as_str().unwrap()).await
+}
+
+fn names(run: &Value) -> Vec<String> {
+    run["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let path = PathBuf::from(f["path"].as_str().unwrap());
+            path.file_name().unwrap().to_string_lossy().into_owned()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn projects_are_listed_with_their_mistakes() {
+    let folder = setup();
+    let app = router(open(folder.path(), false));
+    let (_, projects) = Call::new("GET", "/api/projects").send(&app).await;
+    assert_eq!(projects[0]["name"], "broken");
+    assert!(projects[0]["error"].as_str().unwrap().contains("invalid"));
+    let tasks = &projects[1]["tasks"];
+    assert_eq!(tasks[0]["error"], Value::Null, "{tasks}");
+    assert_eq!(tasks[0]["scripts"], json!(["export.py", "report.py"]));
+    assert_eq!(tasks[1]["files"], "chosen by select.py");
+    assert!(tasks[2]["error"].as_str().unwrap().contains("missing"));
+}
+
+#[tokio::test]
+async fn runs_a_task_with_its_own_output_folder_and_script_copies() {
+    let folder = setup();
+    let server = open(folder.path(), false);
+    let app = router(server.clone());
+    tokio::spawn(server.clone().work());
+
+    let run = start(&app, "/api/projects/house/tasks/export/run", None).await;
+    assert_eq!(run["state"], "failed", "{run}");
+    assert_eq!(names(&run), ["a.rvt", "b.rvt"]);
+    let output = PathBuf::from(run["output_folder"].as_str().unwrap());
+    assert!(output.is_dir());
+    assert!(output.starts_with(folder.path().join("root/_Output/export")));
+
+    let work = folder
+        .path()
+        .join("data/runs")
+        .join(run["id"].as_str().unwrap())
+        .join("work");
+    let copy = work.join("scripts/export");
+    assert_eq!(
+        std::fs::read_to_string(copy.join("export.py")).unwrap(),
+        "plain"
+    );
+    assert!(copy.join("helper.py").is_file());
+    let seen = std::fs::read_to_string(work.join("after.log")).unwrap();
+    assert!(seen.contains("value.prefix=NWC"), "{seen}");
+    assert!(seen.contains(&format!("output_folder={}", output.display())));
+
+    // Only the file which failed, in another output folder.
+    let url = format!("/api/runs/{}/again", run["id"].as_str().unwrap());
+    let again = start(&app, &url, Some(json!({"failed_only": true}))).await;
+    assert_eq!(names(&again), ["b.rvt"]);
+    assert_ne!(again["output_folder"], run["output_folder"]);
+
+    let chosen = start(&app, "/api/projects/house/tasks/chosen/run", None).await;
+    assert_eq!(chosen["state"], "succeeded", "{chosen}");
+    assert_eq!(names(&chosen), ["ok.rvt"]);
+}
+
+#[tokio::test]
+async fn a_newer_revit_gets_its_own_script_if_there_is_one() {
+    let folder = setup();
+    let project = folder.path().join("projects/house.json");
+    let text = std::fs::read_to_string(&project).unwrap();
+    std::fs::write(&project, text.replace("2026", "2027")).unwrap();
+    let catalogue = Catalogue {
+        projects: folder.path().join("projects"),
+        tasks: folder.path().join("library/_tasks"),
+        library: folder.path().join("library"),
+        libraries: Default::default(),
+    };
+    let task = catalogue.compose("house", "export").unwrap();
+    assert!(task.scripts[0].ends_with("export/2027/export.py"));
+    assert!(task.after[0].ends_with("export/report.py"));
+
+    // Older than supported.
+    std::fs::write(&project, text.replace("2026", "2025")).unwrap();
+    assert!(catalogue.compose("house", "export").is_err());
+    assert!(catalogue.compose("../projects/house", "export").is_err());
+}
+
+#[tokio::test]
+async fn a_client_cannot_say_where_a_run_writes() {
+    let folder = setup();
+    let app = router(open(folder.path(), false));
+    let mut call = Call::new("POST", "/api/tasks");
+    call.body = Some(json!({"name": "x", "files": {"list": [folder.path()]},
+        "scripts": [folder.path().join("library/export/export.py")],
+        "context": {"project": "x", "task": "x", "root": "/", "output": "/tmp",
+                    "library": "/", "values": {}}}));
+    let (status, _) = call.send(&app).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn open_viewing_still_needs_the_token_to_run() {
+    let folder = setup();
+    let closed = router(open(folder.path(), false));
+    let mut call = Call::new("GET", "/api/status");
+    call.token = false;
+    assert_eq!(call.send(&closed).await.0, StatusCode::UNAUTHORIZED);
+
+    let app = router(open(folder.path(), true));
+    for url in ["/api/status", "/api/projects"] {
+        let mut call = Call::new("GET", url);
+        call.token = false;
+        call.peer = "192.168.0.20:5000";
+        call.host = "192.168.0.5:8741";
+        assert_eq!(call.send(&app).await.0, StatusCode::OK, "{url}");
+    }
+    let mut run = Call::new("POST", "/api/projects/house/tasks/export/run");
+    run.token = false;
+    assert_eq!(run.send(&app).await.0, StatusCode::UNAUTHORIZED);
+
+    let mut outside = Call::new("GET", "/api/status");
+    outside.peer = "8.8.8.8:5000";
+    assert_eq!(outside.send(&app).await.0, StatusCode::FORBIDDEN);
+    let mut rebound = Call::new("GET", "/api/status");
+    rebound.host = "evil.example:8741";
+    assert_eq!(rebound.send(&app).await.0, StatusCode::FORBIDDEN);
+}

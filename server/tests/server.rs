@@ -22,6 +22,9 @@ fn open(folder: &Path) -> Arc<Server> {
         script_roots: vec![folder.join("scripts")],
         allow_commands: false,
         token: "secret".into(),
+        catalogue: None,
+        open_view: false,
+        hosts: Vec::new(),
     })
     .unwrap()
 }

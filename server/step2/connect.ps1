@@ -5,11 +5,9 @@
 #       -SampleRepo C:\repos\SampleCodeRevitBatchProcessor -Model C:\models\small.rvt
 #
 # Leave the window open while tests run. Ctrl-C disconnects and stops the server.
-# Without -Controller it only runs the server, for the scheduled task of ..\remote\setup-task.ps1;
-# it then logs to data\run.log, build.log, server.log and server-errors.log.
 # Anyone holding the access token on the controller can run scripts in the sample repo.
 param(
-    [string]$Controller,
+    [Parameter(Mandatory = $true)][string]$Controller,
     [Parameter(Mandatory = $true)][string]$SampleRepo,
     # exported to NWC and IFC; not saved
     [Parameter(Mandatory = $true)][string]$Model,
@@ -26,9 +24,6 @@ $ErrorActionPreference = "Stop"
 $serverFolder = Split-Path -Parent $PSScriptRoot
 $batchRvt = Join-Path $RbpFolder "BatchRvt.exe"
 $data = Join-Path $PSScriptRoot "data"
-New-Item -ItemType Directory -Force $data | Out-Null
-# Nobody sees the window of the scheduled task.
-if (-not $Controller) { Start-Transcript (Join-Path $data "run.log") | Out-Null }
 
 if (-not (Test-Path $batchRvt)) { throw "BatchRvt.exe not found. Pass -RbpFolder <your RBP install folder>." }
 if (-not (Test-Path $Model)) { throw "Model not found: $Model" }
@@ -55,12 +50,7 @@ if (-not $havePython) {
 
 Push-Location $serverFolder
 try {
-    if ($Controller) {
-        cargo build --release
-    } else {
-        # through cmd, as PowerShell takes cargo's progress on stderr for errors
-        cmd /c "cargo build --release > `"$data\build.log`" 2>&1"
-    }
+    cargo build --release
     if ($LASTEXITCODE -ne 0) { throw "The build failed." }
 } finally { Pop-Location }
 
@@ -110,17 +100,8 @@ for name in os.listdir(folder):
 $arguments = "--batchrvt `"$batchRvt`" --scripts `"$SampleRepo`" --scripts `"$scripts`" --data `"$data`" --listen 127.0.0.1:$Port"
 if (-not $Licensed) { $arguments += " --viewer" }
 if ($havePython) { $arguments += " --python `"$IronPython`"" }
-$window = if ($Controller) {
-    @{ WindowStyle = "Minimized" }
-} else {
-    @{
-        NoNewWindow            = $true
-        RedirectStandardOutput = Join-Path $data "server.log"
-        RedirectStandardError  = Join-Path $data "server-errors.log"
-    }
-}
 $server = Start-Process (Join-Path $serverFolder "target\release\rbp-server.exe") `
-    -ArgumentList $arguments -PassThru @window
+    -ArgumentList $arguments -PassThru -WindowStyle Minimized
 try {
     $tokenFile = Join-Path $data "token"
     foreach ($i in 1..50) {
@@ -144,16 +125,11 @@ try {
     $detailsFile = Join-Path $data "vm.json"
     [IO.File]::WriteAllText($detailsFile, $details)
 
-    if ($Controller) {
-        Write-Host "Sending connection details, then connecting. You may be asked for a password twice."
-        scp $detailsFile "${Controller}:rbp-logs/vm.json"
-        if ($LASTEXITCODE -ne 0) { throw "Could not copy to $Controller. Does the rbp-logs folder exist there?" }
-        Write-Host "Connected while this window stays open. Press Ctrl-C to stop."
-        ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -R "${Port}:127.0.0.1:$Port" $Controller
-    } else {
-        Write-Host "Server running."
-        $server.WaitForExit()
-    }
+    Write-Host "Sending connection details, then connecting. You may be asked for a password twice."
+    scp $detailsFile "${Controller}:rbp-logs/vm.json"
+    if ($LASTEXITCODE -ne 0) { throw "Could not copy to $Controller. Does the rbp-logs folder exist there?" }
+    Write-Host "Connected while this window stays open. Press Ctrl-C to stop."
+    ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -R "${Port}:127.0.0.1:$Port" $Controller
 } finally {
     if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
 }

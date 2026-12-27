@@ -1,0 +1,11 @@
+{
+  "batchrvt": "C:\\Users\\you\\AppData\\Local\\RevitBatchProcessor\\BatchRvt.exe",
+  "python": "C:\\Program Files\\IronPython 3.4\\ipy.exe",
+  "viewer": false,
+  "listen": "0.0.0.0:8741",
+  "open_view": true,
+  "data": "data",
+  "library": "C:\\repos\\SampleCodeRevitBatchProcessor\\Samples\\Flows\\Server",
+  "libraries": { "2026": ["C:\\repos\\SampleCodeRevitBatchProcessor\\src"] },
+  "projects": "projects"
+}

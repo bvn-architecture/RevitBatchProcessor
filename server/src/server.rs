@@ -4,13 +4,14 @@
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use axum::extract::{Path as UrlPath, Query, Request, State};
-use axum::http::{header, StatusCode};
+use axum::extract::{ConnectInfo, Path as UrlPath, Query, Request, State};
+use axum::http::{header, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -20,6 +21,8 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::host;
+use crate::network;
+use crate::project::Catalogue;
 use crate::report::{FileReport, FileState, Report, RunState};
 use crate::runner::{self, RunnerConfig};
 use crate::task::{FileSource, Task};
@@ -37,6 +40,30 @@ pub struct Settings {
     /// Allows `files.command`, which runs any program the caller names.
     pub allow_commands: bool,
     pub token: String,
+    /// Projects and task templates which can be run by name.
+    pub catalogue: Option<Catalogue>,
+    /// Lets any machine on the local network watch without the token. Starting and
+    /// cancelling still need it.
+    pub open_view: bool,
+    /// Names, besides the machine's own, by which a browser may reach the server.
+    pub hosts: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct ProjectView {
+    name: String,
+    error: Option<String>,
+    revit_version: Option<u16>,
+    root: Option<PathBuf>,
+    tasks: Vec<TaskView>,
+}
+
+#[derive(Serialize)]
+struct TaskView {
+    name: String,
+    error: Option<String>,
+    files: Option<String>,
+    scripts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,6 +95,15 @@ impl Server {
             *root = root
                 .canonicalize()
                 .with_context(|| format!("scripts folder not found: {}", root.display()))?;
+        }
+        // The library's scripts can be run; it is where the tasks take them from.
+        if let Some(catalogue) = &mut settings.catalogue {
+            catalogue.library = std::path::absolute(&catalogue.library)?;
+            let library = catalogue
+                .library
+                .canonicalize()
+                .with_context(|| format!("library not found: {}", catalogue.library.display()))?;
+            settings.script_roots.push(library);
         }
         let runs_folder = settings.data_folder.join("runs");
         std::fs::create_dir_all(&runs_folder)?;
@@ -181,27 +217,48 @@ impl Server {
     /// Whether this server is willing to run the task.
     fn check(&self, task: &Task) -> Result<(), String> {
         task.validate().map_err(|e| format!("{e:#}"))?;
-        let used = task.scripts.iter().chain(&task.after);
+        let list_script = match &task.files {
+            FileSource::Script(script) => Some(script),
+            _ => None,
+        };
+        let used = task.scripts.iter().chain(&task.after).chain(list_script);
         for path in used.clone().chain(&task.python_path) {
             if path.is_relative() {
                 return Err(format!("paths must be absolute: {}", path.display()));
             }
         }
-        if !task.after.is_empty() && self.settings.runner.python.is_none() {
-            return Err("`after` scripts are off; start the server with --python".into());
-        }
-        for script in used.chain(&task.python_path) {
-            let real = script
-                .canonicalize()
-                .map_err(|e| format!("{}: {e}", script.display()))?;
-            if !self
-                .settings
-                .script_roots
-                .iter()
-                .any(|r| real.starts_with(r))
-            {
-                return Err(format!("outside the allowed folders: {}", script.display()));
+        if self.settings.runner.python.is_none() {
+            if !task.after.is_empty() {
+                return Err("`after` scripts are off; start the server with --python".into());
             }
+            if list_script.is_some() {
+                return Err("file list scripts are off; start the server with --python".into());
+            }
+        }
+        // Shared libraries named in the server's settings may be imported from anywhere.
+        let libraries: Vec<PathBuf> = self
+            .settings
+            .catalogue
+            .iter()
+            .flat_map(|c| c.libraries.values().flatten())
+            .filter_map(|p| p.canonicalize().ok())
+            .collect();
+        let inside = |path: &Path, also: &[PathBuf]| -> Result<(), String> {
+            let real = path
+                .canonicalize()
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            let mut roots = self.settings.script_roots.iter().chain(also);
+            if roots.any(|r| real.starts_with(r)) {
+                Ok(())
+            } else {
+                Err(format!("outside the allowed folders: {}", path.display()))
+            }
+        };
+        for script in used {
+            inside(script, &[])?;
+        }
+        for folder in &task.python_path {
+            inside(folder, &libraries)?;
         }
         let relative: Option<&Path> = match &task.files {
             FileSource::List(files) => files.iter().find(|f| f.is_relative()).map(|f| f.as_path()),
@@ -209,12 +266,114 @@ impl Server {
             FileSource::Command { .. } if !self.settings.allow_commands => {
                 return Err("files.command is off; start the server with --allow-commands".into())
             }
-            FileSource::Command { .. } => None,
+            FileSource::Command { .. } | FileSource::Script(_) => None,
         };
         match relative {
             Some(path) => Err(format!("paths must be absolute: {}", path.display())),
             None => Ok(()),
         }
+    }
+
+    fn catalogue(&self) -> Result<&Catalogue, (StatusCode, String)> {
+        self.settings.catalogue.as_ref().ok_or((
+            StatusCode::NOT_FOUND,
+            "the server has no projects".to_string(),
+        ))
+    }
+
+    /// Every project and its tasks, as the files are now. Mistakes are listed, not hidden.
+    fn projects(&self) -> Result<Vec<ProjectView>, (StatusCode, String)> {
+        let catalogue = self.catalogue()?;
+        let names = catalogue
+            .project_names()
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")))?;
+        let view = |name: String| match catalogue.project(&name) {
+            Err(error) => ProjectView {
+                error: Some(format!("{error:#}")),
+                name,
+                revit_version: None,
+                root: None,
+                tasks: Vec::new(),
+            },
+            Ok(project) => ProjectView {
+                error: None,
+                revit_version: Some(project.revit_version),
+                root: Some(project.root),
+                tasks: project
+                    .tasks
+                    .iter()
+                    .map(|task| self.task_view(catalogue, &name, task))
+                    .collect(),
+                name,
+            },
+        };
+        Ok(names.into_iter().map(view).collect())
+    }
+
+    fn task_view(&self, catalogue: &Catalogue, project: &str, name: &str) -> TaskView {
+        let composed = catalogue
+            .compose(project, name)
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|task| self.check(&task).map(|()| task));
+        let file_name = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into();
+        match composed {
+            Err(error) => TaskView {
+                name: name.to_string(),
+                error: Some(error),
+                files: None,
+                scripts: Vec::new(),
+            },
+            Ok(task) => TaskView {
+                name: name.to_string(),
+                error: None,
+                files: Some(match &task.files {
+                    FileSource::List(files) => format!("{} listed files", files.len()),
+                    FileSource::Folder { path, .. } => format!("files in {}", path.display()),
+                    FileSource::Script(script) => format!("chosen by {}", file_name(script)),
+                    FileSource::Command { program, .. } => format!("listed by {program}"),
+                }),
+                scripts: task
+                    .scripts
+                    .iter()
+                    .chain(&task.after)
+                    .map(file_name)
+                    .collect(),
+            },
+        }
+    }
+
+    fn run_task(&self, project: &str, task: &str) -> Result<String, (StatusCode, String)> {
+        let task = self
+            .catalogue()?
+            .compose(project, task)
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+        self.submit(task)
+    }
+
+    /// Repeats a run, or only the files of it which did not succeed.
+    fn again(&self, id: &str, failed_only: bool) -> Result<String, (StatusCode, String)> {
+        let task = {
+            let runs = self.runs.lock().unwrap();
+            let entry = runs
+                .get(id)
+                .ok_or((StatusCode::NOT_FOUND, "no such run".to_string()))?;
+            let mut task = entry.task.clone();
+            if failed_only {
+                let failed: Vec<PathBuf> = entry
+                    .report
+                    .files
+                    .iter()
+                    .filter(|f| f.state != FileState::Succeeded)
+                    .map(|f| f.path.clone())
+                    .collect();
+                if failed.is_empty() {
+                    return Err((StatusCode::CONFLICT, "no file failed".to_string()));
+                }
+                task.files = FileSource::List(failed);
+            }
+            task
+        };
+        self.submit(task)
     }
 
     fn submit(&self, task: Task) -> Result<String, (StatusCode, String)> {
@@ -373,6 +532,8 @@ fn queued_report(task: &Task) -> Report {
         state: RunState::Queued,
         message: None,
         files,
+        output_folder: None,
+        library_commit: None,
     }
 }
 
@@ -391,6 +552,10 @@ fn interrupt(report: &mut Report) {
 /// The front end is public, as it holds no data. Everything under `/api` needs the token.
 pub fn router(server: Arc<Server>) -> Router {
     let api = Router::new()
+        .route("/projects", get(projects))
+        .route("/projects/{project}/tasks/{task}/run", post(run_task))
+        .route("/runs/{id}/again", post(again))
+        .route("/runs/{id}/list/console", get(list_console))
         .route("/status", get(status))
         .route("/host", get(host))
         .route("/tasks", post(submit))
@@ -402,10 +567,34 @@ pub fn router(server: Arc<Server>) -> Router {
     Router::new()
         .route("/", get(page))
         .nest("/api", api)
+        .layer(middleware::from_fn_with_state(server.clone(), local_only))
         .with_state(server)
 }
 
+/// Turns away anything from outside the local network. With open viewing it also checks the
+/// name the server was reached by, so that a web site cannot read it through a visitor's
+/// browser by pointing its own name here.
+async fn local_only(State(server): State<Arc<Server>>, request: Request, next: Next) -> Response {
+    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>();
+    if peer.is_some_and(|ConnectInfo(address)| !network::is_local(address.ip())) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if server.settings.open_view {
+        let host = request
+            .headers()
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok());
+        if host.is_some_and(|host| !network::is_own_name(host, &server.settings.hosts)) {
+            return (StatusCode::FORBIDDEN, "unknown host name").into_response();
+        }
+    }
+    next.run(request).await
+}
+
 async fn authorise(State(server): State<Arc<Server>>, request: Request, next: Next) -> Response {
+    if server.settings.open_view && matches!(*request.method(), Method::GET | Method::HEAD) {
+        return next.run(request).await;
+    }
     let given = request
         .headers()
         .get(header::AUTHORIZATION)
@@ -441,10 +630,11 @@ async fn host() -> Json<Host> {
 }
 
 async fn submit(State(server): State<Arc<Server>>, Json(task): Json<Task>) -> Response {
-    match server.submit(task) {
-        Ok(id) => (StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response(),
-        Err(error) => error.into_response(),
+    // Only the server says which project a run is for, as that decides where it writes.
+    if task.context.is_some() {
+        return (StatusCode::BAD_REQUEST, "`context` cannot be sent").into_response();
     }
+    created(server.submit(task))
 }
 
 async fn run(State(server): State<Arc<Server>>, UrlPath(id): UrlPath<String>) -> Response {
@@ -482,6 +672,54 @@ async fn after_console(
     }
     let log = server.run_folder(&id).join("work").join(runner::AFTER_LOG);
     Json(read_console(&log, query.from)).into_response()
+}
+
+/// Output of a file list script.
+async fn list_console(
+    State(server): State<Arc<Server>>,
+    UrlPath(id): UrlPath<String>,
+    Query(query): Query<ConsoleQuery>,
+) -> Response {
+    if server.view(&id).is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let log = server.run_folder(&id).join("work").join(runner::LIST_LOG);
+    Json(read_console(&log, query.from)).into_response()
+}
+
+async fn projects(State(server): State<Arc<Server>>) -> Response {
+    match server.projects() {
+        Ok(projects) => Json(projects).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+fn created(result: Result<String, (StatusCode, String)>) -> Response {
+    match result {
+        Ok(id) => (StatusCode::CREATED, Json(serde_json::json!({ "id": id }))).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn run_task(
+    State(server): State<Arc<Server>>,
+    UrlPath((project, task)): UrlPath<(String, String)>,
+) -> Response {
+    created(server.run_task(&project, &task))
+}
+
+#[derive(Deserialize)]
+struct Again {
+    #[serde(default)]
+    failed_only: bool,
+}
+
+async fn again(
+    State(server): State<Arc<Server>>,
+    UrlPath(id): UrlPath<String>,
+    Json(again): Json<Again>,
+) -> Response {
+    created(server.again(&id, again.failed_only))
 }
 
 async fn cancel(State(server): State<Arc<Server>>, UrlPath(id): UrlPath<String>) -> StatusCode {

@@ -1,37 +1,22 @@
 # Run once on the Windows machine. Registers a scheduled task which starts the task server
 # in your desktop session (Revit needs one), so another computer can start and stop it
-# with vm.py. You must stay logged on. Run it again to change the settings.
+# with vm.py. You must stay logged on. Run it again to change the settings file.
 #
-#   powershell -ExecutionPolicy Bypass -File setup-task.ps1 `
-#       -SampleRepo C:\repos\SampleCodeRevitBatchProcessor -Model C:\models\small.rvt
+#   powershell -ExecutionPolicy Bypass -File setup-task.ps1 -Settings C:\rbp\server.json
 param(
-    [Parameter(Mandatory = $true)][string]$SampleRepo,
-    [Parameter(Mandatory = $true)][string]$Model,
-    [string]$FamilyLibrary,
-    [string]$IronPython,
-    [string]$RbpFolder,
-    [int]$RevitVersion,
-    [int]$Port,
-    [switch]$Licensed,
+    # see server.example.json
+    [Parameter(Mandatory = $true)][string]$Settings,
     # also start the server whenever you log on
     [switch]$AtLogon,
+    # let other machines on the local network reach the settings file's port (needs administrator)
+    [switch]$Lan,
     [string]$TaskName = "rbp-task-server"
 )
 $ErrorActionPreference = "Stop"
 
-$connect = (Resolve-Path (Join-Path $PSScriptRoot "..\step2\connect.ps1")).Path
-$arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$connect`""
-# Only what was given is passed on, so connect.ps1 keeps its own defaults.
-foreach ($name in "SampleRepo", "Model", "FamilyLibrary", "IronPython", "RbpFolder") {
-    if ($PSBoundParameters.ContainsKey($name)) {
-        $path = (Resolve-Path $PSBoundParameters[$name]).Path.TrimEnd("\")
-        $arguments += " -$name `"$path`""
-    }
-}
-foreach ($name in "RevitVersion", "Port") {
-    if ($PSBoundParameters.ContainsKey($name)) { $arguments += " -$name $($PSBoundParameters[$name])" }
-}
-if ($Licensed) { $arguments += " -Licensed" }
+$Settings = (Resolve-Path $Settings).Path
+$run = (Resolve-Path (Join-Path $PSScriptRoot "run-server.ps1")).Path
+$arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File `"$run`" -Settings `"$Settings`""
 
 # not $env:USERDOMAIN, which is WORKGROUP in an SSH session and then matches no account
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
@@ -45,5 +30,16 @@ $task = @{
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
 }
 if ($AtLogon) { $task.Trigger = New-ScheduledTaskTrigger -AtLogOn -User $user }
+# the task cmdlets do not heed $ErrorActionPreference
 Register-ScheduledTask @task -Force -ErrorAction Stop | Out-Null
 Write-Host "Registered the task '$TaskName' for $user."
+
+if ($Lan) {
+    $listen = (Get-Content $Settings -Raw -Encoding UTF8 | ConvertFrom-Json).listen
+    $port = [int](($listen -split ":")[-1])
+    Remove-NetFirewallRule -DisplayName $TaskName -ErrorAction SilentlyContinue
+    New-NetFirewallRule -DisplayName $TaskName -Direction Inbound -Action Allow -Protocol TCP `
+        -LocalPort $port -RemoteAddress LocalSubnet -Profile Private, Domain -ErrorAction Stop | Out-Null
+    Write-Host "Opened port $port to the local subnet, on private and domain networks."
+    Get-NetConnectionProfile | ForEach-Object { Write-Host "Network '$($_.Name)' is $($_.NetworkCategory)." }
+}

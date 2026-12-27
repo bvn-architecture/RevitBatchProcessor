@@ -1,0 +1,226 @@
+//! Projects and task templates: what a run is made from.
+//!
+//! A project says what is particular to it (Revit version, folders, files, values). A task
+//! says what to do, and holds no project paths. [`compose`] joins one of each into the
+//! [`Task`] the runner carries out. Names are the file names without `.json`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{ensure, Context as _, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::task::{FileSource, OnFailure, OpenOptions, RunContext, Task, Timeouts};
+
+/// The oldest Revit supported.
+pub const OLDEST_REVIT: u16 = 2026;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Project {
+    pub revit_version: u16,
+    /// Relative paths in the project start here.
+    pub root: PathBuf,
+    /// Named sets of files, e.g. `models` and `families`.
+    #[serde(default)]
+    pub files: BTreeMap<String, FileSet>,
+    /// Where output goes. Defaults to `_Output` in the root.
+    #[serde(default)]
+    pub output: Option<PathBuf>,
+    /// Handed to scripts, e.g. a view name prefix.
+    #[serde(default)]
+    pub values: BTreeMap<String, String>,
+    /// The task templates which apply to this project.
+    #[serde(default)]
+    pub tasks: Vec<String>,
+}
+
+/// As [`FileSource`], without arbitrary programs: a script comes from the library.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum FileSet {
+    List(Vec<PathBuf>),
+    Folder {
+        path: PathBuf,
+        #[serde(default)]
+        recursive: bool,
+    },
+    Script(PathBuf),
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Template {
+    /// Which of the project's file sets it works on.
+    pub uses_files: String,
+    #[serde(default)]
+    pub needs_values: Vec<String>,
+    /// Relative to the script library.
+    pub scripts: Vec<PathBuf>,
+    #[serde(default)]
+    pub after: Vec<PathBuf>,
+    #[serde(default)]
+    pub open: OpenOptions,
+    #[serde(default)]
+    pub timeouts: Timeouts,
+    #[serde(default)]
+    pub on_failure: OnFailure,
+}
+
+/// Where projects, tasks and scripts are.
+#[derive(Debug, Clone, Default)]
+pub struct Catalogue {
+    pub projects: PathBuf,
+    pub tasks: PathBuf,
+    pub library: PathBuf,
+    /// Shared libraries (e.g. duHast) for each Revit version.
+    pub libraries: BTreeMap<u16, Vec<PathBuf>>,
+}
+
+impl Catalogue {
+    /// The names of the project files, sorted.
+    pub fn project_names(&self) -> Result<Vec<String>> {
+        let entries = std::fs::read_dir(&self.projects)
+            .with_context(|| format!("cannot read {}", self.projects.display()))?;
+        let mut names: Vec<String> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+            })
+            .filter_map(|p| Some(p.file_stem()?.to_str()?.to_string()))
+            .collect();
+        names.sort();
+        Ok(names)
+    }
+
+    pub fn project(&self, name: &str) -> Result<Project> {
+        let project: Project = load(&self.projects, name)?;
+        ensure!(
+            project.revit_version >= OLDEST_REVIT,
+            "revit_version must be {OLDEST_REVIT} or later"
+        );
+        ensure!(
+            project.root.is_absolute(),
+            "root must be a full path: {}",
+            project.root.display()
+        );
+        Ok(project)
+    }
+
+    pub fn template(&self, name: &str) -> Result<Template> {
+        load(&self.tasks, name)
+    }
+
+    /// The script for a Revit version: `folder/2027/name.py` if there is one, otherwise
+    /// `folder/name.py`.
+    fn script(&self, script: &Path, version: u16) -> Result<PathBuf> {
+        ensure!(
+            is_inside(script),
+            "scripts are named relative to the library: {}",
+            script.display()
+        );
+        let plain = self.library.join(script);
+        let own = script
+            .file_name()
+            .map(|name| plain.with_file_name(version.to_string()).join(name));
+        let chosen = own.filter(|p| p.is_file()).unwrap_or(plain);
+        ensure!(chosen.is_file(), "script not found: {}", chosen.display());
+        Ok(chosen)
+    }
+
+    /// The run of one task on one project, with everything checked which can be before Revit
+    /// is started.
+    pub fn compose(&self, project_name: &str, task_name: &str) -> Result<Task> {
+        let project = self
+            .project(project_name)
+            .with_context(|| format!("project {project_name}"))?;
+        ensure!(
+            project.tasks.iter().any(|t| t == task_name),
+            "the project does not list the task {task_name}"
+        );
+        let template = self
+            .template(task_name)
+            .with_context(|| format!("task {task_name}"))?;
+        for value in &template.needs_values {
+            ensure!(
+                project.values.contains_key(value),
+                "the project has no value `{value}`"
+            );
+        }
+        for (name, value) in &project.values {
+            ensure!(
+                !name.contains(['=', '\n', '\r']) && !value.contains(['\n', '\r']),
+                "value `{name}` must be a single line"
+            );
+        }
+        ensure!(
+            project.root.is_dir(),
+            "root folder not found: {}",
+            project.root.display()
+        );
+
+        let version = project.revit_version;
+        let in_root = |p: &PathBuf| project.root.join(p);
+        let set = project
+            .files
+            .get(&template.uses_files)
+            .with_context(|| format!("the project has no file set `{}`", template.uses_files))?;
+        let files = match set {
+            FileSet::List(files) => FileSource::List(files.iter().map(in_root).collect()),
+            FileSet::Folder { path, recursive } => {
+                let path = in_root(path);
+                ensure!(path.is_dir(), "folder not found: {}", path.display());
+                FileSource::Folder {
+                    path,
+                    recursive: *recursive,
+                }
+            }
+            FileSet::Script(script) => FileSource::Script(self.script(script, version)?),
+        };
+        let scripts = |list: &[PathBuf]| -> Result<Vec<PathBuf>> {
+            list.iter().map(|s| self.script(s, version)).collect()
+        };
+        let output = project.output.clone().unwrap_or_else(|| "_Output".into());
+        let task = Task {
+            name: format!("{project_name}: {task_name}"),
+            files,
+            scripts: scripts(&template.scripts)?,
+            python_path: self.libraries.get(&version).cloned().unwrap_or_default(),
+            after: scripts(&template.after)?,
+            open: template.open,
+            revit_version: Some(version),
+            timeouts: template.timeouts,
+            on_failure: template.on_failure,
+            context: Some(RunContext {
+                project: project_name.to_string(),
+                task: task_name.to_string(),
+                root: project.root.clone(),
+                output: in_root(&output).join(task_name),
+                library: self.library.clone(),
+                values: project.values,
+            }),
+        };
+        task.validate()?;
+        Ok(task)
+    }
+}
+
+/// Whether a relative path stays inside the folder it is joined to.
+fn is_inside(path: &Path) -> bool {
+    path.components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+fn load<T: serde::de::DeserializeOwned>(folder: &Path, name: &str) -> Result<T> {
+    ensure!(
+        is_inside(Path::new(name)) && Path::new(name).components().count() == 1,
+        "not a name: {name}"
+    );
+    let path = folder.join(format!("{name}.json"));
+    let text = std::fs::read_to_string(&path)
+        .with_context(|| format!("cannot read {}", path.display()))?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .with_context(|| format!("invalid file {}", path.display()))
+}

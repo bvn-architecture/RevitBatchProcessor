@@ -101,6 +101,11 @@ pub struct Report {
     pub state: RunState,
     pub message: Option<String>,
     pub files: Vec<FileReport>,
+    /// The run's own output folder, for a project's task.
+    #[serde(default)]
+    pub output_folder: Option<PathBuf>,
+    #[serde(default)]
+    pub library_commit: Option<String>,
 }
 
 impl Report {

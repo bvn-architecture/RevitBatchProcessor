@@ -4,9 +4,12 @@
     python3 vm.py user@host up       pull, (re)start the server, open the tunnel
     python3 vm.py user@host down     stop the server, close the tunnel
     python3 vm.py user@host status
+    python3 vm.py user@host projects              list the projects and their tasks
+    python3 vm.py user@host run <project> <task>  start one
 
 Needs an SSH key for the Windows machine, and its setup-task.ps1 to have been run.
-`up` leaves the connection details in ~/rbp-logs/vm.json for run_tests.py.
+`projects` and `run` use the connection which `up` opened.
+`up` leaves the connection details in ~/rbp-logs/vm.json.
 """
 import argparse
 import base64
@@ -14,10 +17,11 @@ import json
 import pathlib
 import subprocess
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 TASK = "rbp-task-server"
-PORT = 8741
 HOME = pathlib.Path.home()
 DETAILS = HOME / "rbp-logs" / "vm.json"
 SOCKET = HOME / ".ssh" / "rbp-tunnel"
@@ -63,10 +67,12 @@ def close_tunnel(host):
     subprocess.run(["ssh", "-S", str(SOCKET), "-O", "exit", host], capture_output=True)
 
 
-def api(path):
+def api(path, post=False):
     details = json.loads(DETAILS.read_text(encoding="utf-8-sig"))
     request = urllib.request.Request(
-        details["url"] + "/api/" + path, headers={"Authorization": "Bearer " + details["token"]}
+        details["url"] + "/api/" + path,
+        data=b"" if post else None,
+        headers={"Authorization": "Bearer " + details["token"]},
     )
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.load(response)
@@ -80,33 +86,35 @@ def up(remote, pull):
         remote.ps("git pull --ff-only -q\nif ($LASTEXITCODE -ne 0) { throw 'git pull failed' }")
     print("Starting the server (it is built first)...")
     remote.ps(
-        "Remove-Item server\\step2\\data\\vm.json -ErrorAction SilentlyContinue\n"
+        "Remove-Item server\\remote\\data\\vm.json -ErrorAction SilentlyContinue\n"
         "Start-ScheduledTask -TaskName %s -ErrorAction Stop" % TASK
     )
     end = time.time() + 900
     while True:
         time.sleep(3)
         state = remote.ps(
-            "if (Test-Path server\\step2\\data\\vm.json) { 'ready' }"
+            "if (Test-Path server\\remote\\data\\vm.json) { 'ready' }"
             " else { (Get-ScheduledTask -TaskName %s).State }" % TASK
         )
         if state == "ready":
             break
         if state != "Running" or time.time() > end:
             logs = remote.ps(
-                "Get-Content server\\step2\\data\\run.log, server\\step2\\data\\build.log -Tail 25"
-                " -ErrorAction SilentlyContinue"
+                "Get-Content server\\remote\\data\\run.log, server\\remote\\data\\build.log,"
+                " server\\remote\\data\\server-errors.log -Tail 25 -ErrorAction SilentlyContinue"
             )
             raise SystemExit("The server did not start (task: %s).\n%s" % (state, logs))
 
     DETAILS.parent.mkdir(exist_ok=True)
-    source = "%s:%s/server/step2/data/vm.json" % (remote.host, remote.repo.replace("\\", "/"))
+    source = "%s:%s/server/remote/data/vm.json" % (remote.host, remote.repo.replace("\\", "/"))
     subprocess.run(["scp", "-q", "-o", "BatchMode=yes", source, str(DETAILS)], check=True)
     DETAILS.chmod(0o600)
+    url = json.loads(DETAILS.read_text(encoding="utf-8-sig"))["url"]
+    port = urllib.parse.urlsplit(url).port
     subprocess.run(
         ["ssh", "-f", "-N", "-M", "-S", str(SOCKET), "-o", "BatchMode=yes",
          "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
-         "-L", "%d:127.0.0.1:%d" % (PORT, PORT), remote.host],
+         "-L", "%d:127.0.0.1:%d" % (port, port), remote.host],
         check=True,
     )
     for attempt in range(20):
@@ -136,15 +144,39 @@ def status(remote):
         print("server: not reachable from here")
 
 
+def projects():
+    for project in api("projects"):
+        print(project["name"], "" if project["error"] is None else "  ERROR: " + project["error"])
+        for task in project["tasks"]:
+            note = task["files"] if task["error"] is None else "ERROR: " + task["error"]
+            print("    %-20s %s" % (task["name"], note))
+
+
+def run(project, task):
+    path = "projects/%s/tasks/%s/run" % (urllib.parse.quote(project), urllib.parse.quote(task))
+    try:
+        print("Queued run %s" % api(path, post=True)["id"])
+    except urllib.error.HTTPError as error:
+        raise SystemExit(error.read().decode())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("host", help="user@host of the Windows machine")
-    parser.add_argument("command", choices=["up", "down", "status"])
+    parser.add_argument("command", choices=["up", "down", "status", "projects", "run"])
+    parser.add_argument("names", nargs="*", help="for run: project and task")
     parser.add_argument("--repo", default="Documents\\GitHub\\RevitBatchProcessor",
                         help="the repository, relative to the Windows user's folder")
     parser.add_argument("--no-pull", action="store_true")
     parser.add_argument("--force", action="store_true", help="even if a task is running")
     args = parser.parse_args()
+    if len(args.names) != (2 if args.command == "run" else 0):
+        parser.error("run takes a project and a task; the other commands take neither")
+    # these use the tunnel which `up` opened
+    if args.command == "projects":
+        return projects()
+    if args.command == "run":
+        return run(*args.names)
     remote = Remote(args.host, args.repo)
     if args.command == "status":
         return status(remote)

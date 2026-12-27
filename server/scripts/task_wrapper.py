@@ -35,6 +35,9 @@ def Main():
     job = ReadJob()
     eventsPath = str(job["events_path"])
     WriteEvent(eventsPath, event="started")
+    if job["context_path"] and str(job["context_path"]):
+        # read by rbp.py
+        System.Environment.SetEnvironmentVariable("RBP_CONTEXT", str(job["context_path"]))
     for folder in job["python_path"]:
         path_util.AddSearchPath(str(folder))
     scripts = [str(script) for script in job["scripts"]]

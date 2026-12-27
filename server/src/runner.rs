@@ -15,11 +15,12 @@ use serde_json::json;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use crate::context;
 use crate::host;
 use crate::progress::Tail;
 use crate::provider;
 use crate::report::{Activity, FileReport, FileState, Report, RunState, ScriptPosition};
-use crate::task::{OpenMode, Task, Then};
+use crate::task::{FileSource, OpenMode, Task, Then};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 /// How long processes left behind by BatchRvt may run before they are stopped.
@@ -44,6 +45,9 @@ pub struct RunnerConfig {
 
 /// Where the output of the `after` scripts goes, inside the run folder.
 pub const AFTER_LOG: &str = "after.log";
+/// Where the output of a file list script goes.
+pub const LIST_LOG: &str = "list.log";
+const LIST_TIMEOUT_S: u64 = 600;
 
 /// A line written by the wrapper script.
 #[derive(Debug, Deserialize)]
@@ -124,8 +128,34 @@ pub async fn run_observed(
         state: RunState::Running,
         message: None,
         files: Vec::new(),
+        output_folder: None,
+        library_commit: None,
     };
     publish(&report, &run_folder, on_change);
+
+    // From here a project's task runs copies of its scripts.
+    let mut task = task.clone();
+    let mut context_file = None;
+    if let Some(context) = task.context.clone() {
+        match context::prepare(&task, &context, &run_folder) {
+            Ok(prepared) => {
+                task = prepared.task;
+                // for `import rbp`
+                if let Some(folder) = config.wrapper_script.parent() {
+                    task.python_path.push(folder.to_path_buf());
+                }
+                report.output_folder = Some(prepared.output_folder);
+                report.library_commit = prepared.library_commit;
+                context_file = Some(run_folder.join(context::CONTEXT_FILE));
+            }
+            Err(error) => {
+                report.message = Some(format!("{error:#}"));
+                return finish(report, RunState::Error, &run_folder, on_change);
+            }
+        }
+    }
+    let task = &task;
+    let context_file = context_file.as_deref();
 
     // Better to say so now than after the files have been processed.
     if !task.after.is_empty() && config.python.is_none() {
@@ -134,7 +164,7 @@ pub async fn run_observed(
     }
 
     let resolved = tokio::select! {
-        files = provider::resolve(&task.files, &run_folder) => files,
+        files = find_files(config, task, &run_folder, context_file, deadline, cancel) => files,
         _ = cancel.cancelled() => return finish(report, RunState::Cancelled, &run_folder, on_change),
         _ = sleep_until(deadline) => return finish(report, RunState::TimedOut, &run_folder, on_change),
     };
@@ -188,6 +218,7 @@ pub async fn run_observed(
                     task,
                     &path,
                     &folder,
+                    context_file,
                     deadline,
                     cancel,
                     &mut on_activity,
@@ -226,8 +257,19 @@ pub async fn run_observed(
             report.message = Some(format!("running {name}"));
             publish(&report, &run_folder, on_change);
             report.message = None;
-            if let Err(error) = run_after(config, task, script, &run_folder, deadline, cancel).await
-            {
+            let log = run_folder.join(AFTER_LOG);
+            let limit = task.timeouts.after_s;
+            let ran = run_python(
+                config,
+                task,
+                script,
+                &log,
+                context_file,
+                limit,
+                deadline,
+                cancel,
+            );
+            if let Err(error) = ran.await {
                 report.message = Some(format!("{name}: {error:#}"));
                 after_failed = true;
                 break;
@@ -273,37 +315,87 @@ async fn sleep_until(deadline: Option<Instant>) {
     }
 }
 
-/// Runs one `after` script, adding its output to [`AFTER_LOG`].
-async fn run_after(
+/// The task's files, from its script if that is how they are chosen.
+async fn find_files(
+    config: &RunnerConfig,
+    task: &Task,
+    run_folder: &Path,
+    context_file: Option<&Path>,
+    deadline: Option<Instant>,
+    cancel: &CancellationToken,
+) -> Result<Vec<PathBuf>> {
+    let FileSource::Script(script) = &task.files else {
+        return provider::resolve(&task.files, run_folder).await;
+    };
+    let context_file = context_file.context("a file list script needs a project")?;
+    let log = run_folder.join(LIST_LOG);
+    let limit = LIST_TIMEOUT_S;
+    run_python(
+        config,
+        task,
+        script,
+        &log,
+        Some(context_file),
+        limit,
+        deadline,
+        cancel,
+    )
+    .await
+    .with_context(|| format!("file list script {}", script.display()))?;
+    let selected = std::fs::read_to_string(run_folder.join(context::FILES_FILE))
+        .context("the file list script did not call rbp.set_files")?;
+    let root = task.context.as_ref().map(|c| c.root.clone());
+    let files: Vec<PathBuf> = selected
+        .lines()
+        .map(|line| line.trim_start_matches('\u{feff}').trim())
+        .filter(|line| !line.is_empty())
+        .map(|line| root.clone().unwrap_or_default().join(line))
+        .collect();
+    anyhow::ensure!(!files.is_empty(), "no files to process");
+    Ok(files)
+}
+
+/// Runs a script outside Revit, adding its output to `log`.
+#[allow(clippy::too_many_arguments)]
+async fn run_python(
     config: &RunnerConfig,
     task: &Task,
     script: &Path,
-    run_folder: &Path,
+    log: &Path,
+    context_file: Option<&Path>,
+    limit_s: u64,
     deadline: Option<Instant>,
     cancel: &CancellationToken,
 ) -> Result<()> {
     let python = config.python.as_ref().context("no Python was given")?;
-    let log = std::fs::OpenOptions::new()
+    let log_name = log.file_name().unwrap_or_default().to_string_lossy();
+    let run_folder = log.parent().context("the log has no folder")?;
+    let output = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(run_folder.join(AFTER_LOG))?;
-    let errors = log.try_clone()?;
+        .open(log)?;
+    let errors = output.try_clone()?;
     let search_path = std::env::join_paths(&task.python_path)?;
     let mut command = CommandWrap::with_new(python, |c| {
         c.arg(script)
             .current_dir(script.parent().unwrap_or(run_folder))
             .env("IRONPYTHONPATH", &search_path)
+            .env("PYTHONPATH", &search_path)
+            .env("PYTHONDONTWRITEBYTECODE", "1")
             .env("RBP_RUN_FOLDER", run_folder)
             .stdin(Stdio::null())
-            .stdout(log)
+            .stdout(output)
             .stderr(errors);
+        if let Some(file) = context_file {
+            c.env("RBP_CONTEXT", file);
+        }
     });
     kill_as_a_tree(&mut command);
     let mut child = command
         .spawn()
         .with_context(|| format!("cannot start {}", python.display()))?;
 
-    let limit = Instant::now() + Duration::from_secs(task.timeouts.after_s);
+    let limit = Instant::now() + Duration::from_secs(limit_s);
     let limit = deadline.map_or(limit, |d| d.min(limit));
     let status = tokio::select! {
         status = child.wait() => Some(status?),
@@ -312,7 +404,7 @@ async fn run_after(
     };
     match status {
         Some(status) => {
-            anyhow::ensure!(status.success(), "failed with {status}; see {AFTER_LOG}");
+            anyhow::ensure!(status.success(), "failed with {status}; see {log_name}");
             Ok(())
         }
         None => {
@@ -331,11 +423,13 @@ fn kill_as_a_tree(command: &mut CommandWrap) {
     command.wrap(process_wrap::tokio::ProcessGroup::leader());
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_file(
     config: &RunnerConfig,
     task: &Task,
     model: &Path,
     folder: &Path,
+    context_file: Option<&Path>,
     deadline: Option<Instant>,
     cancel: &CancellationToken,
     on_activity: &mut (dyn FnMut(&Activity) + Send),
@@ -352,6 +446,7 @@ async fn run_file(
             "events_path": events_file,
             "scripts": task.scripts,
             "python_path": task.python_path,
+            "context_path": context_file,
         }))?,
     )?;
 

@@ -31,6 +31,21 @@ pub struct Task {
     pub timeouts: Timeouts,
     #[serde(default)]
     pub on_failure: OnFailure,
+    /// Set for a project's task. Never accepted from a client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<RunContext>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunContext {
+    pub project: String,
+    pub task: String,
+    pub root: PathBuf,
+    /// Each run gets a new folder in this one.
+    pub output: PathBuf,
+    pub library: PathBuf,
+    pub values: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -50,6 +65,8 @@ pub enum FileSource {
         #[serde(default = "default_provider_timeout")]
         timeout_s: u64,
     },
+    /// A script of the library which calls `rbp.set_files`.
+    Script(PathBuf),
 }
 
 fn default_provider_timeout() -> u64 {
@@ -163,6 +180,7 @@ impl Task {
         match &mut self.files {
             FileSource::List(files) => files.iter_mut().for_each(resolve),
             FileSource::Folder { path, .. } => resolve(path),
+            FileSource::Script(path) => resolve(path),
             FileSource::Command { .. } => {}
         }
     }

@@ -30,6 +30,10 @@
 <body>
 <h1>Revit batch tasks</h1>
 <p id="problem" role="alert"></p>
+<section id="projects-section" hidden>
+  <h2>Projects</h2>
+  <ul id="projects"></ul>
+</section>
 <h2>Now running</h2>
 <div class="card" id="current">Loading…</div>
 <section id="console" hidden>
@@ -43,10 +47,11 @@
 <script>
 "use strict";
 if (location.hash.length > 1) {
-  sessionStorage.setItem("token", location.hash.slice(1));
+  localStorage.setItem("token", location.hash.slice(1));
   history.replaceState(null, "", location.pathname);
 }
-const token = sessionStorage.getItem("token");
+let token = localStorage.getItem("token");  // only needed to start or cancel, if viewing is open
+const headers = () => token ? { Authorization: "Bearer " + token } : {};
 const open = new Set();  // runs whose details are expanded
 
 // Text is only ever set through textContent: file names and script output are not trusted.
@@ -67,11 +72,35 @@ function elapsed(since) {
   return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 }
 
-async function cancelRun(run) {
-  if (!confirm(`Cancel "${run.task}"?`)) return;
-  await fetch(`/api/runs/${run.id}/cancel`,
-              { method: "POST", headers: { Authorization: "Bearer " + token } });
+// Anything which changes something. Asks for the token the first time.
+async function post(url, body) {
+  if (!token) {
+    token = (prompt("Access token, as printed when the server started:") || "").trim();
+    if (!token) return;
+    localStorage.setItem("token", token);
+  }
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { ...headers(), "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (error) {
+    alert("Cannot reach the server. " + error.message);
+    return;
+  }
+  if (response.status === 401) {
+    localStorage.removeItem("token");
+    token = null;
+    alert("The access token was not accepted.");
+  } else if (!response.ok) {
+    alert((await response.text()) || "The server answered " + response.status);
+  }
   refresh();
+}
+async function cancelRun(run) {
+  if (confirm(`Cancel "${run.task}"?`)) await post(`/api/runs/${run.id}/cancel`);
 }
 const cancelButton = run => el("button", { onclick: () => cancelRun(run) }, "Cancel");
 
@@ -109,7 +138,7 @@ async function readConsole() {
   try {
     const query = target.next === null ? "" : "?from=" + target.next;
     const response = await fetch(`/api/runs/${target.id}/files/${target.index}/console${query}`,
-                                 { headers: { Authorization: "Bearer " + token } });
+                                 { headers: headers() });
     if (response.ok) {
       const chunk = await response.json();
       if (watching === target) {
@@ -181,14 +210,65 @@ function fileRow(run, file) {
     consoleButton(run, file));
 }
 
+function againButtons(run) {
+  const failed = run.files.filter(f => f.state !== "succeeded").length;
+  const again = (text, failed_only) => el("button", {
+    onclick: () => confirm(`${text}: "${run.task}"?`)
+      && post(`/api/runs/${run.id}/again`, { failed_only }),
+  }, text);
+  return el("div", {}, again("Run again", false), " ",
+            failed ? again(`Run the ${failed} unsuccessful again`, true) : null);
+}
+
 function recentRow(run) {
   const details = el("details", { open: open.has(run.id) },
     el("summary", {}, run.task + " — ", stateText(run.state),
        el("span", { className: "soft" }, ` ${new Date(Number(run.id)).toLocaleString()}`)),
     run.message ? el("pre", {}, run.message) : null,
+    run.output_folder ? el("div", { className: "soft path" }, "Output: " + run.output_folder) : null,
+    run.library_commit
+      ? el("div", { className: "soft" }, "Script library: " + run.library_commit) : null,
+    againButtons(run),
     el("ul", {}, ...run.files.map(file => fileRow(run, file))));
   details.ontoggle = () => details.open ? open.add(run.id) : open.delete(run.id);
   return el("li", {}, details);
+}
+
+let busy = [];  // names of the runs queued or running
+
+function runTask(project, task) {
+  const name = `${project.name}: ${task.name}`;
+  const warning = busy.includes(name) ? "It is ALREADY queued or running.\n\n" : "";
+  if (confirm(`${warning}Run "${task.name}" on "${project.name}"?\n\n` +
+              `Files: ${task.files}\nScripts: ${task.scripts.join(", ")}`)) {
+    post(`/api/projects/${encodeURIComponent(project.name)}` +
+         `/tasks/${encodeURIComponent(task.name)}/run`);
+  }
+}
+
+function projectRow(project) {
+  return el("li", {},
+    el("div", { className: "row" }, el("strong", {}, project.name),
+       el("span", { className: "soft path" },
+          project.root ? `Revit ${project.revit_version} · ${project.root}` : "")),
+    project.error ? el("pre", { className: "error" }, project.error) : null,
+    el("ul", {}, ...project.tasks.map(task => el("li", {},
+      el("div", { className: "row" }, el("span", {}, task.name),
+         task.error ? stateText("error")
+                    : el("button", { onclick: () => runTask(project, task) }, "Run")),
+      task.error ? el("pre", { className: "error" }, task.error) : null))));
+}
+
+// The files are read each time, so they are asked for less often than the status.
+let projectsDue = 0;
+async function refreshProjects() {
+  if (Date.now() < projectsDue) return;
+  projectsDue = Date.now() + 5000;
+  const response = await fetch("/api/projects", { headers: headers() });
+  document.getElementById("projects-section").hidden = !response.ok;
+  if (!response.ok) return;
+  fill("projects", await response.json(), projects => projects.length
+    ? projects.map(projectRow) : none("There are no project files yet."));
 }
 
 const shown = {};
@@ -203,16 +283,17 @@ const none = text => [el("li", { className: "soft" }, text)];
 
 async function refresh() {
   const problem = document.getElementById("problem");
-  if (!token) {
-    problem.textContent = "No access token. Open the address the server printed when it started.";
-    return;
-  }
   try {
-    const response = await fetch("/api/status", { headers: { Authorization: "Bearer " + token } });
-    if (response.status === 401) throw new Error("The access token was not accepted.");
+    const response = await fetch("/api/status", { headers: headers() });
+    if (response.status === 401) {
+      throw new Error(token ? "The access token was not accepted."
+        : "No access token. Open the address the server printed when it started.");
+    }
     if (!response.ok) throw new Error("The server answered " + response.status);
     const status = await response.json();
     problem.textContent = "";
+    busy = [status.current, ...status.queued].filter(Boolean).map(r => r.task);
+    await refreshProjects();
     // Always redrawn, so the elapsed time moves.
     document.getElementById("current").replaceChildren(...currentView(status.current));
     fill("queued", status.queued, runs => runs.length

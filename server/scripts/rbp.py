@@ -1,0 +1,56 @@
+"""What the task server tells a script about its run.
+
+    import rbp
+
+    folder = os.path.join(rbp.output_folder, "IFC")
+    prefix = rbp.value("view_prefix")
+    rbp.set_files(paths)          # in a file list script
+
+Works inside Revit and in the scripts run outside it. It avoids `json` and `codecs`,
+which are not reliably available to scripts inside Revit.
+"""
+
+import os
+
+try:
+    from System import Environment
+    from System.IO import File
+except ImportError:  # CPython
+    Environment = File = None
+
+
+def _read_context():
+    name = "RBP_CONTEXT"
+    path = os.environ.get(name) or (Environment and Environment.GetEnvironmentVariable(name))
+    if not path:
+        raise RuntimeError("rbp works only in a run started by the task server")
+    if File:
+        text = File.ReadAllText(path)
+    else:
+        with open(path, "rb") as source:
+            text = source.read().decode("utf-8")
+    return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+
+
+_context = _read_context()
+
+project = _context["project"]
+task = _context["task"]
+project_root = _context["root"]
+#: a new folder for this run
+output_folder = _context["output_folder"]
+
+
+def value(name, default=None):
+    """A value of the project."""
+    return _context.get("value." + name, default)
+
+
+def set_files(paths):
+    """The files to process. Relative paths start at the project's root."""
+    text = "".join(path + "\n" for path in paths)
+    if File:
+        File.WriteAllText(_context["files_out"], text)
+    else:
+        with open(_context["files_out"], "wb") as target:
+            target.write(text.encode("utf-8"))
