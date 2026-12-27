@@ -43,7 +43,7 @@ async fn main() -> Result<()> {
         python,
         // the task file says how many
         max_instances: u32::MAX,
-        instance_stagger: std::time::Duration::from_secs(30),
+        instance_stagger: std::time::Duration::from_secs(60),
     };
     ensure!(
         config.batchrvt.is_file(),

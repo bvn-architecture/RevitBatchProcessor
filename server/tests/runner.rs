@@ -314,3 +314,15 @@ async fn one_instance_only_if_the_server_allows_no_more() {
         [FileState::ScriptError, FileState::Succeeded]
     );
 }
+
+#[tokio::test]
+async fn a_task_sets_how_far_apart_its_instances_start() {
+    let (folder, mut task) = setup(&["meet", "meet"]);
+    task.instances = 2;
+    task.instance_stagger_s = Some(1);
+    task.timeouts.per_file_s = 10;
+    let began = std::time::Instant::now();
+    let report = run(&task, folder.path()).await;
+    assert_eq!(report.state, RunState::Succeeded);
+    assert!(began.elapsed() >= Duration::from_secs(1));
+}

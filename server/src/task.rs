@@ -35,6 +35,9 @@ pub struct Task {
     /// upper limit.
     #[serde(default = "one")]
     pub instances: u32,
+    /// Seconds between starting one instance and the next. The server's setting if absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_stagger_s: Option<u64>,
     /// Set for a project's task. Never accepted from a client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<RunContext>,

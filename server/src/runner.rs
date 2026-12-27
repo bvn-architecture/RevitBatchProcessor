@@ -308,7 +308,11 @@ impl Files<'_> {
     /// One instance: takes files until there are none left. `instance` counts from 0 and
     /// sets how long it waits first, so that Revit is not started several times at once.
     async fn work(&self, instance: u32) {
-        let start = Instant::now() + self.config.instance_stagger.saturating_mul(instance);
+        let stagger = self
+            .task
+            .instance_stagger_s
+            .map_or(self.config.instance_stagger, Duration::from_secs);
+        let start = Instant::now() + stagger.saturating_mul(instance);
         let count = self.change(|report| report.files.len());
         while Instant::now() < start {
             if self.stopping() || self.next.load(Ordering::SeqCst) >= count {

@@ -41,7 +41,7 @@ struct Config {
     chains: Option<PathBuf>,
     /// The most Revit instances a run may use at once. 1 if absent.
     max_instances: Option<u32>,
-    /// Seconds between starting one instance and the next. 30 if absent.
+    /// Seconds between starting one instance and the next, unless a task says. 60 if absent.
     instance_stagger_s: Option<u64>,
     libraries: BTreeMap<u16, Vec<PathBuf>>,
 }
@@ -147,7 +147,7 @@ async fn main() -> Result<()> {
         revit_arguments: config.viewer.then(|| "/viewer".to_string()),
         python: config.python,
         max_instances: config.max_instances.unwrap_or(1),
-        instance_stagger: Duration::from_secs(config.instance_stagger_s.unwrap_or(30)),
+        instance_stagger: Duration::from_secs(config.instance_stagger_s.unwrap_or(60)),
     };
     ensure!(
         runner.batchrvt.is_file(),

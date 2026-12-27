@@ -77,6 +77,8 @@ pub struct Template {
     pub on_failure: OnFailure,
     #[serde(default = "one")]
     pub instances: u32,
+    #[serde(default)]
+    pub instance_stagger_s: Option<u64>,
 }
 
 /// Where projects, tasks and scripts are.
@@ -259,6 +261,7 @@ impl Catalogue {
             timeouts: template.timeouts,
             on_failure: template.on_failure,
             instances: template.instances,
+            instance_stagger_s: template.instance_stagger_s,
             context: Some(RunContext {
                 project: project_name.to_string(),
                 task: task_name.to_string(),

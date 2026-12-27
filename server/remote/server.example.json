@@ -9,5 +9,5 @@
   "libraries": { "2026": ["C:\\repos\\SampleCodeRevitBatchProcessor\\src"] },
   "projects": "projects",
   "max_instances": 2,
-  "instance_stagger_s": 30
+  "instance_stagger_s": 60
 }
