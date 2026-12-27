@@ -1,70 +1,117 @@
-# Submitting tasks: outline
+# Projects and tasks: outline
 
 Written 27 December 2026. A proposal: nothing here is built yet.
 
 ## Problem
 
-The server runs a task well once it has one, but the only way to give it one is to post JSON
-to the API. The web page can show and cancel runs, not start them. The only things which submit
-tasks today are the test scripts.
+Setting up tasks for each new project takes too long, because project facts (Revit version,
+files, output folders) are repeated in every task and script. Also, the only way to give the
+server a task is to post JSON to its API: the web page shows and cancels runs, it cannot start
+them.
 
 ## Aim
 
-Write a task once, keep it on the Revit machine, and start it with one click or one command.
+Describe a project once. Write a task once, for any project. Start a run by picking both.
+
+## The split
+
+| Belongs to | Holds |
+|---|---|
+| **Project** | Revit version, source folder, named file sets (models, families), output location, project values such as a view name prefix, and which tasks apply to it |
+| **Task** | Scripts, after-scripts, open options, time limits, what to do on failure, and which file sets and values it needs. No project paths |
+| **Run** | One task on one project |
+
+A project (one file):
+
+```json
+{
+  "name": "House",
+  "revit_version": 2026,
+  "root": "D:\\Projects\\House",
+  "files": {
+    "models":   { "list": ["01_Revit\\Architecture.rvt"] },
+    "families": { "folder": { "path": "Library", "recursive": true } }
+  },
+  "values": { "view_prefix": "NWC" },
+  "tasks": ["export-nwc", "family-report"]
+}
+```
+
+A task (one file, used by many projects):
+
+```json
+{
+  "name": "export-nwc",
+  "uses_files": "models",
+  "needs_values": ["view_prefix"],
+  "scripts": ["export_nwc.py"],
+  "open": { "worksets": "open_all" }
+}
+```
+
+Paths in a project are relative to its `root`. A project can give values, but cannot change a
+task's scripts or time limits, so there is one place to look for each setting.
+
+## Folders (under discussion)
+
+A script gets its folders from the server and builds on them, instead of holding its own paths.
+
+| Folder | Suggestion |
+|---|---|
+| Source | The project's `root`. File sets are found under it |
+| Output | `<root>\_Output\<task>\<date_time>` for each run, or under a separate `output` folder if the project names one |
+| Server's own records | Logs, console output and reports stay in the server's data folder, as now |
+
+The server creates the run's output folder and tells every script, inside Revit and after, through
+environment variables: `RBP_PROJECT_ROOT`, `RBP_OUTPUT_FOLDER` and one for each value. A script
+which falls back to its own default when they are absent still works in the RBP window:
+
+```python
+output = os.environ.get("RBP_OUTPUT_FOLDER", r"C:\temp")
+```
 
 ## Planned features
 
-### Stage 1: saved tasks
+### Stage 1: projects and tasks
 
 | # | Feature | What it means |
 |---|---|---|
-| 1 | Task folder | Each task is a `.json` file, in the format the server already reads, in a folder given to the server |
-| 2 | Task list | The web page lists them by name. A file with a mistake is listed with the reason, not hidden |
-| 3 | Run from the page | A button per task, with a confirmation showing its files and scripts |
-| 4 | Run from another computer | `vm.py <host> tasks` lists them, `vm.py <host> run <name>` starts one |
-| 5 | Run again | A button on a finished run which repeats it |
-| 6 | Run failed files again | The same task, with only the files which did not succeed |
-| 7 | Server settings file | RBP folder, script folders, task folder, Python and viewer mode in one file on the Revit machine, so starting the server no longer depends on the step 2 test setup |
+| 1 | Server settings file | RBP folder, script folders, project and task folders, Python and viewer mode, so starting the server no longer depends on the step 2 test setup |
+| 2 | Project and task files | Read from their folders. A file with a mistake is listed with the reason, not hidden |
+| 3 | Check before starting | A project without a file set or value which the task needs is refused at once, not after Revit has opened |
+| 4 | Folders for scripts | The variables above, and a fresh output folder for each run |
+| 5 | Run from the page | Pick a project, see its tasks, press Run |
+| 6 | Run from another computer | `vm.py <host> projects`, `vm.py <host> run <project> <task>` |
+| 7 | Run again | Repeat a run, or only its files which did not succeed |
+| 8 | Change the two sample scripts | The export and the family report read their folders from the server |
 
-Feature 7 comes first. The scheduled task currently starts the server through
-`step2/connect.ps1`, which is a test script.
-
-### Stage 2: less editing of files
+### Stage 2: later, if wanted
 
 | # | Feature | What it means |
 |---|---|---|
-| 8 | Preview | Show which files a task would process, without opening Revit |
-| 9 | Choose at run time | Change the folder or file list when starting a saved task |
-| 10 | Send a task file | `vm.py <host> run my-task.json` submits a file from your own computer |
-| 11 | Path names | Short names such as `{duhast}` defined in the settings file, so a task file works on another machine |
+| 9 | Preview | Show which files a run would process, without opening Revit |
+| 10 | Latest output | A `latest` folder beside the dated ones, replaced after a successful run |
+| 11 | Create and edit in the page | Forms instead of writing JSON |
 
-### Stage 3: only if wanted
-
-| # | Feature | What it means |
-|---|---|---|
-| 12 | Create and edit in the page | A form instead of writing JSON |
-
-Scheduling (step 7 of [the plan](task_server_plan.md)) would start these same saved tasks.
+Scheduling (step 7 of [the plan](task_server_plan.md)) would start a project and task in the same way.
 
 ## Not included
 
 - Scheduling, notifications and Revit session reuse.
 - User accounts. The single access token stays.
-- Reading RBP's own settings files. The flows of The Chain would be written as tasks instead.
+- Stopping a script from writing outside its output folder.
 
-## Safety
+## Things to watch
 
-- Starting a saved task only runs what is already on the Revit machine.
-- Tasks are still checked as now: scripts must be in the allowed folders, and a program which
-  lists files needs `--allow-commands`.
-- Features 9, 10 and 12 let whoever holds the token choose which files are processed. They can
-  do that through the API already, so this adds convenience, not access.
+- **Scripts need one change each** to be independent of the project. The server cannot redirect a
+  path which is written into a script.
+- **A project's Revit version** needs that Revit and a matching RBP build on the machine. Only
+  2026 has been run so far.
 
 ## To decide
 
 | Question | Suggestion |
 |---|---|
-| Where should task files live? | A folder outside this repository, ideally version controlled with your scripts |
-| Should a task run twice in a row if clicked twice? | Ask first if the same task is already queued or running |
-| Is stage 1 enough to start with? | Yes. Use it for a while before choosing from stage 2 |
-| Which tasks should be set up first? | The family report and the NWC/IFC export, as both already run |
+| Where should project and task files live? | A folder outside this repository, version controlled with your scripts |
+| Output inside the source folder, or separate? | Inside by default, separate where the source is shared or read-only |
+| What does a real project's output folder structure look like? | An example would settle the output pattern |
