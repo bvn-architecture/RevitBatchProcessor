@@ -7,6 +7,11 @@
     python3 vm.py user@host projects              list the projects and their tasks
     python3 vm.py user@host run <project> <task>  start one
     python3 vm.py user@host chain <project> <chain> [--skip <task>]
+    python3 vm.py user@host scripts <project>     scripts sent for a project
+    python3 vm.py user@host send <project> <file.py> [--as folder/name.py]
+    python3 vm.py user@host session start <project> <file, relative to its root>
+    python3 vm.py user@host session run <file.py or name> [--keep]
+    python3 vm.py user@host session end
 
 Needs an SSH key for the Windows machine, and its setup-task.ps1 to have been run.
 `projects` and `run` use the connection which `up` opened.
@@ -17,6 +22,7 @@ import base64
 import json
 import pathlib
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -68,18 +74,21 @@ def close_tunnel(host):
     subprocess.run(["ssh", "-S", str(SOCKET), "-O", "exit", host], capture_output=True)
 
 
-def api(path, post=False, body=None):
+def api(path, post=False, body=None, method=None, text=None):
     details = json.loads(DETAILS.read_text(encoding="utf-8-sig"))
     request = urllib.request.Request(
         details["url"] + "/api/" + path,
-        data=json.dumps(body).encode() if body is not None else b"" if post else None,
+        data=text if text is not None else json.dumps(body).encode() if body is not None
+        else b"" if post else None,
         headers={
             "Authorization": "Bearer " + details["token"],
-            "Content-Type": "application/json",
+            "Content-Type": "application/json" if text is None else "text/plain",
         },
+        method=method,
     )
     with urllib.request.urlopen(request, timeout=10) as response:
-        return json.load(response)
+        answer = response.read()
+        return json.loads(answer) if answer else None
 
 
 def up(remote, pull):
@@ -177,19 +186,89 @@ def run_chain(project, chain, skip):
     print("Queued %d runs: %s" % (len(ids), ", ".join(ids)))
 
 
+def checked(path, **request):
+    """As `api`, ending with the server's reason if it refuses."""
+    try:
+        return api(path, **request)
+    except urllib.error.HTTPError as error:
+        raise SystemExit(error.read().decode() or str(error))
+
+
+def quoted(name):
+    return urllib.parse.quote(name, safe="/")
+
+
+def send(project, file, name=None):
+    name = name or pathlib.Path(file).name
+    path = "projects/%s/scripts/%s" % (quoted(project), quoted(name))
+    checked(path, method="PUT", text=pathlib.Path(file).read_bytes())
+    return name
+
+
+def session_run(script, keep, name=None):
+    """Runs a script in the session, printing its output. A local file is sent first."""
+    current = checked("session")
+    if not current:
+        raise SystemExit("There is no session.")
+    if pathlib.Path(script).is_file():
+        script = send(current["session"]["project"], script, name)
+    asked = checked("session/run", body={"script": script, "keep_changes": keep})
+    run, number, position = asked["id"], asked["number"], None
+    while True:
+        report = api("runs/" + run)
+        request = report["session"]["requests"][number - 1]
+        done = request["state"] not in ("waiting", "running")
+        if position is None:
+            position = request["console_from"]
+        chunk = api("runs/%s/files/0/console?from=%d" % (run, position))
+        print(chunk["text"], end="", flush=True)
+        position = chunk["next"]
+        if done and not chunk["text"]:
+            break
+        time.sleep(1)
+    print("%s; output folder %s" % (request["state"], request["output_folder"]))
+    if request["state"] != "succeeded":
+        sys.exit(1)
+
+
+def session(args):
+    action = args.names[0] if args.names else ""
+    if action == "start" and len(args.names) == 3:
+        project, file = args.names[1:]
+        checked("projects/%s/session" % quoted(project), body={"file": file})
+        print("Starting. Revit has to open the model before scripts run.")
+    elif action == "run" and len(args.names) == 2:
+        session_run(args.names[1], args.keep, args.name)
+    elif action == "end" and len(args.names) == 1:
+        checked("session/end", post=True)
+        print("Ending.")
+    else:
+        raise SystemExit("session start <project> <file>, session run <script> or session end")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("host", help="user@host of the Windows machine")
-    parser.add_argument("command", choices=["up", "down", "status", "projects", "run", "chain"])
+    parser.add_argument("command", choices=["up", "down", "status", "projects", "run", "chain",
+                                            "scripts", "send", "session"])
     parser.add_argument("names", nargs="*", help="for run: project and task; for chain: project and chain")
     parser.add_argument("--skip", action="append", default=[], help="a chain step to leave out")
     parser.add_argument("--repo", default="Documents\\GitHub\\RevitBatchProcessor",
                         help="the repository, relative to the Windows user's folder")
     parser.add_argument("--no-pull", action="store_true")
     parser.add_argument("--force", action="store_true", help="even if a task is running")
+    parser.add_argument("--keep", action="store_true", help="session run: keep the changes")
+    parser.add_argument("--as", dest="name", help="the name a sent script gets on the server")
     args = parser.parse_args()
-    if len(args.names) != (2 if args.command in ("run", "chain") else 0):
-        parser.error("run and chain take a project and a name; the other commands take neither")
+    expected = {"run": 2, "chain": 2, "send": 2, "scripts": 1}.get(args.command, 0)
+    if args.command != "session" and len(args.names) != expected:
+        parser.error("%s takes %d names" % (args.command, expected))
+    if args.command == "session":
+        return session(args)
+    if args.command == "send":
+        return print("Sent as", send(*args.names, args.name))
+    if args.command == "scripts":
+        return print("\n".join(checked("projects/%s/scripts" % quoted(args.names[0]))))
     # these use the tunnel which `up` opened
     if args.command == "projects":
         return projects()

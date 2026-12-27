@@ -24,6 +24,20 @@ pub fn prepare(task: &Task, context: &RunContext, run_folder: &Path) -> Result<P
     let output_folder = new_output_folder(&context.output)?;
 
     let mut task = task.clone();
+    // A live session's one script is the server's own, and scripts sent to it run in place.
+    if task.live.is_some() {
+        write(
+            context,
+            &run_folder.join(CONTEXT_FILE),
+            &output_folder,
+            run_folder,
+        )?;
+        return Ok(Prepared {
+            task,
+            output_folder,
+            library_commit: git_commit(&context.library),
+        });
+    }
     let copies = run_folder.join("scripts");
     let mut copy = |script: &mut PathBuf| -> Result<()> {
         *script = copy_script(&context.library, script, &copies)?;
@@ -35,12 +49,33 @@ pub fn prepare(task: &Task, context: &RunContext, run_folder: &Path) -> Result<P
         copy(script)?;
     }
 
+    write(
+        context,
+        &run_folder.join(CONTEXT_FILE),
+        &output_folder,
+        run_folder,
+    )?;
+
+    Ok(Prepared {
+        task,
+        output_folder,
+        library_commit: git_commit(&context.library),
+    })
+}
+
+/// Writes the file the `rbp` module reads. `set_files` writes into `list_folder`.
+pub fn write(
+    context: &RunContext,
+    path: &Path,
+    output_folder: &Path,
+    list_folder: &Path,
+) -> Result<()> {
     let mut lines = vec![
         format!("project={}", context.project),
         format!("task={}", context.task),
         format!("root={}", context.root.display()),
         format!("output_folder={}", output_folder.display()),
-        format!("files_out={}", run_folder.join(FILES_FILE).display()),
+        format!("files_out={}", list_folder.join(FILES_FILE).display()),
     ];
     lines.extend(
         context
@@ -54,17 +89,12 @@ pub fn prepare(task: &Task, context: &RunContext, run_folder: &Path) -> Result<P
             .iter()
             .map(|(task, folder)| format!("output_of.{task}={}", folder.display())),
     );
-    std::fs::write(run_folder.join(CONTEXT_FILE), lines.join("\n") + "\n")?;
-
-    Ok(Prepared {
-        task,
-        output_folder,
-        library_commit: git_commit(&context.library),
-    })
+    std::fs::write(path, lines.join("\n") + "\n")?;
+    Ok(())
 }
 
 /// A folder for this run alone, named after the time.
-fn new_output_folder(base: &Path) -> Result<PathBuf> {
+pub fn new_output_folder(base: &Path) -> Result<PathBuf> {
     std::fs::create_dir_all(base).with_context(|| format!("cannot create {}", base.display()))?;
     let stamp = chrono::Local::now().format("%Y-%m-%d_%H%M").to_string();
     for number in 1..1000 {

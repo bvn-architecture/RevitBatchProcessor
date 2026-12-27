@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{ensure, Context as _, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::task::{one, FileSource, OnFailure, OpenOptions, RunContext, Task, Timeouts};
+use crate::task::{one, FileSource, Live, OnFailure, OpenOptions, RunContext, Task, Timeouts};
 
 /// The oldest Revit supported.
 pub const OLDEST_REVIT: u16 = 2026;
@@ -140,6 +140,59 @@ impl Catalogue {
         Ok(chain)
     }
 
+    /// A live session on one file of a project. `loop_script` is the server's own script
+    /// which waits for requests.
+    pub fn compose_session(
+        &self,
+        project_name: &str,
+        file: &Path,
+        loop_script: PathBuf,
+        live: Live,
+    ) -> Result<Task> {
+        let project = self
+            .project(project_name)
+            .with_context(|| format!("project {project_name}"))?;
+        ensure!(
+            file.components().next().is_some() && is_inside(file),
+            "name the file relative to the project's root"
+        );
+        let path = project.root.join(file);
+        ensure!(path.is_file(), "file not found: {}", path.display());
+        let version = project.revit_version;
+        let output = project.output.clone().unwrap_or_else(|| "_Output".into());
+        let task = Task {
+            name: format!("{project_name}: live session on {}", file.display()),
+            files: FileSource::List(vec![path]),
+            scripts: vec![loop_script],
+            python_path: self.libraries.get(&version).cloned().unwrap_or_default(),
+            after: Vec::new(),
+            open: OpenOptions::default(),
+            revit_version: Some(version),
+            timeouts: Timeouts::default(),
+            on_failure: OnFailure::default(),
+            instances: 1,
+            instance_stagger_s: None,
+            live: Some(live),
+            context: Some(RunContext {
+                project: project_name.to_string(),
+                task: "session".to_string(),
+                root: project.root.clone(),
+                output: project.root.join(output).join("session"),
+                library: self.library.clone(),
+                values: project.values,
+                chain: None,
+                outputs: Default::default(),
+            }),
+        };
+        task.validate()?;
+        Ok(task)
+    }
+
+    /// The script of the library a request names, for a Revit version.
+    pub fn library_script(&self, script: &Path, version: u16) -> Result<PathBuf> {
+        self.script(script, version)
+    }
+
     /// The steps of a chain on a project, without those in `skip`.
     pub fn compose_chain(
         &self,
@@ -262,6 +315,7 @@ impl Catalogue {
             on_failure: template.on_failure,
             instances: template.instances,
             instance_stagger_s: template.instance_stagger_s,
+            live: None,
             context: Some(RunContext {
                 project: project_name.to_string(),
                 task: task_name.to_string(),
@@ -279,7 +333,7 @@ impl Catalogue {
 }
 
 /// Whether a relative path stays inside the folder it is joined to.
-fn is_inside(path: &Path) -> bool {
+pub fn is_inside(path: &Path) -> bool {
     path.components()
         .all(|c| matches!(c, std::path::Component::Normal(_)))
 }

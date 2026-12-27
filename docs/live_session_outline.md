@@ -1,7 +1,7 @@
 # Live session: outline
 
-Written 27 December 2026. A proposal: nothing here is built yet. It follows chains and parallel
-instances.
+Written 27 December 2026. Built, apart from the points noted in [the server README](../server/README.md); see
+[the features](task_server_features.md).
 
 ## Aim
 
@@ -25,7 +25,7 @@ so nobody has to look at the model in Revit.
 | Edited scripts and libraries | The script is read afresh each time, and modules from its folder and the shared libraries are reloaded |
 | Which scripts | Those sent for the project, and those in the script library. Run in place, not from a copy |
 | `rbp` | Works as in a run; each request gets its own output folder |
-| A script which never ends | A time limit per request. Revit has to be closed to stop it, and the session reopens the model |
+| A script which never ends | A time limit per request. Revit has to be closed to stop it, which ends the session |
 | Revit crashes | The session ends with the reason; starting again is one click |
 | The queue | A session uses the server while it is open, so other runs wait. Idle limit: 30 minutes |
 | Who | Starting and running need the access token, as they run code |

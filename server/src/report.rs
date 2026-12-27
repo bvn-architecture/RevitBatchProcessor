@@ -71,6 +71,23 @@ pub struct Activity {
     pub script: Option<ScriptPosition>,
     /// The last progress line printed by the current script.
     pub progress: Option<Progress>,
+    /// Set once a live session is waiting for requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionActivity>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct SessionActivity {
+    /// The requests taken so far.
+    pub requests: Vec<RequestOutcome>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct RequestOutcome {
+    pub number: u32,
+    /// `None` while it runs.
+    pub ok: Option<bool>,
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]

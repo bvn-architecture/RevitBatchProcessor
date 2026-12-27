@@ -27,6 +27,10 @@ use crate::report::{FileReport, FileState, Report, RunState};
 use crate::runner::{self, RunnerConfig};
 use crate::task::{ChainStep, FileSource, RunContext, Task};
 
+mod session;
+
+pub use session::{History, Request as SessionRequest, RequestState, SessionView};
+
 const PAGE: &str = include_str!("../web/index.html");
 const RECENT_RUNS: usize = 20;
 /// The most console output returned by one request.
@@ -80,12 +84,27 @@ pub struct RunView {
     pub id: String,
     #[serde(flatten)]
     pub report: Report,
+    /// Set if the run is a live session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionView>,
+}
+
+impl RunView {
+    fn of(id: &str, entry: &Entry) -> Self {
+        Self {
+            id: id.to_string(),
+            report: entry.report.clone(),
+            session: session::view(entry),
+        }
+    }
 }
 
 struct Entry {
     task: Task,
     report: Report,
     cancel: CancellationToken,
+    /// Empty unless the run is a live session.
+    history: History,
 }
 
 pub struct Server {
@@ -93,6 +112,8 @@ pub struct Server {
     /// Ids sort in the order the runs were submitted.
     runs: Mutex<BTreeMap<String, Entry>>,
     wake: Notify,
+    /// Held while a session is started, so that there is only one.
+    starting: Mutex<()>,
     shutdown: CancellationToken,
 }
 
@@ -141,6 +162,7 @@ impl Server {
                 Err(_) => queued_report(&task),
             };
             let entry = Entry {
+                history: session::load_history(&folder.path()),
                 task,
                 report,
                 cancel: CancellationToken::new(),
@@ -151,6 +173,7 @@ impl Server {
             settings,
             runs: Mutex::new(runs),
             wake: Notify::new(),
+            starting: Mutex::new(()),
             shutdown: CancellationToken::new(),
         }))
     }
@@ -291,8 +314,10 @@ impl Server {
     }
 
     fn store(&self, id: &str, report: Report) {
+        let folder = self.run_folder(id);
         if let Some(entry) = self.runs.lock().unwrap().get_mut(id) {
             entry.report = report;
+            session::follow(entry, &folder);
         }
     }
 
@@ -308,6 +333,7 @@ impl Server {
             _ => None,
         };
         let used = task.scripts.iter().chain(&task.after).chain(list_script);
+        let own = self.own_paths(task.live.is_some());
         for path in used.clone().chain(&task.python_path) {
             if path.is_relative() {
                 return Err(format!("paths must be absolute: {}", path.display()));
@@ -341,10 +367,11 @@ impl Server {
             }
         };
         for script in used {
-            inside(script, &[])?;
+            inside(script, &own)?;
         }
+        let allowed: Vec<PathBuf> = libraries.into_iter().chain(own.clone()).collect();
         for folder in &task.python_path {
-            inside(folder, &libraries)?;
+            inside(folder, &allowed)?;
         }
         let relative: Option<&Path> = match &task.files {
             FileSource::List(files) => files.iter().find(|f| f.is_relative()).map(|f| f.as_path()),
@@ -474,6 +501,12 @@ impl Server {
             let entry = runs
                 .get(id)
                 .ok_or((StatusCode::NOT_FOUND, "no such run".to_string()))?;
+            if entry.task.live.is_some() {
+                return Err((
+                    StatusCode::CONFLICT,
+                    "start a new session instead".to_string(),
+                ));
+            }
             let mut task = entry.task.clone();
             // A repeated step stands alone; it does not restart the rest of its chain.
             if let Some(context) = &mut task.context {
@@ -537,9 +570,13 @@ impl Server {
             }
             let folder = self.run_folder(&id);
             std::fs::create_dir_all(&folder).map_err(internal)?;
+            if let Some(live) = &mut task.live {
+                live.requests = folder.join("requests");
+            }
             let json = serde_json::to_vec_pretty(&task).map_err(|e| internal(e.into()))?;
             std::fs::write(folder.join("submitted.json"), json).map_err(internal)?;
             let entry = Entry {
+                history: History::default(),
                 report: queued_report(&task),
                 task,
                 cancel: CancellationToken::new(),
@@ -578,10 +615,11 @@ impl Server {
     }
 
     fn view(&self, id: &str) -> Option<RunView> {
-        self.runs.lock().unwrap().get(id).map(|e| RunView {
-            id: id.to_string(),
-            report: e.report.clone(),
-        })
+        self.runs
+            .lock()
+            .unwrap()
+            .get(id)
+            .map(|e| RunView::of(id, e))
     }
 
     /// Console output of a file's last attempt. `None` if there is no such run or file.
@@ -601,10 +639,7 @@ impl Server {
 
     fn status(&self) -> Status {
         let runs = self.runs.lock().unwrap();
-        let view = |(id, e): (&String, &Entry)| RunView {
-            id: id.clone(),
-            report: e.report.clone(),
-        };
+        let view = |(id, e): (&String, &Entry)| RunView::of(id, e);
         let in_state = |state: RunState| runs.iter().filter(move |(_, e)| e.report.state == state);
         Status {
             current: in_state(RunState::Running).next().map(view),
@@ -711,6 +746,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/runs/{id}/cancel", post(cancel))
         .route("/runs/{id}/files/{file}/console", get(console))
         .route("/runs/{id}/after/console", get(after_console))
+        .merge(session::routes())
         .route_layer(middleware::from_fn_with_state(server.clone(), authorise));
     Router::new()
         .route("/", get(page))
@@ -740,7 +776,9 @@ async fn local_only(State(server): State<Arc<Server>>, request: Request, next: N
 }
 
 async fn authorise(State(server): State<Arc<Server>>, request: Request, next: Next) -> Response {
-    if server.settings.open_view && matches!(*request.method(), Method::GET | Method::HEAD) {
+    // Sent scripts are code for this machine, so even reading them takes the token.
+    let public = server.settings.open_view && !request.uri().path().contains("/scripts");
+    if public && matches!(*request.method(), Method::GET | Method::HEAD) {
         return next.run(request).await;
     }
     let given = request
@@ -779,8 +817,12 @@ async fn host() -> Json<Host> {
 
 async fn submit(State(server): State<Arc<Server>>, Json(task): Json<Task>) -> Response {
     // Only the server says which project a run is for, as that decides where it writes.
-    if task.context.is_some() {
-        return (StatusCode::BAD_REQUEST, "`context` cannot be sent").into_response();
+    if task.context.is_some() || task.live.is_some() {
+        return (
+            StatusCode::BAD_REQUEST,
+            "`context` and `live` cannot be sent",
+        )
+            .into_response();
     }
     created(server.submit(task))
 }

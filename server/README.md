@@ -103,6 +103,31 @@ server's `max_instances` (1 unless set) and started some seconds apart: `instanc
 the task, otherwise in the server settings, otherwise 60. The scripts
 must be able to write their output side by side.
 
+## Live session
+
+For trying and debugging scripts: Revit opens one file of a project, detached, and waits. Scripts
+are sent to it and run one after another, without opening the model again.
+
+```
+python3 vm.py user@host session start house 01_Revit\\Model.rvt
+python3 vm.py user@host session run check_walls.py        # sends the file and runs it
+python3 vm.py user@host session end
+```
+
+The web page does the same: **Live session…** beside a project, then pick or send a script.
+
+- What a script changes in the model is **rolled back** after it, unless it is run with
+  "keep its changes" (`--keep`). Saving, synchronising and files it writes are not undone.
+- The script and the modules in the script folders and shared libraries are read again for
+  every run, so edits apply at once. `rbp` works; each run gets its own output folder.
+- A session holds the server until it is ended or has been idle for 30 minutes. Other runs wait.
+- A script which takes more than 10 minutes ends the session, as Revit has to be closed to
+  stop it.
+
+**Sent scripts** are kept in the data folder for their project, outside the library and git, and
+can be in folders: `send <project> helpers.py --as checks/helpers.py`. Sending a script means
+running code on the Revit machine, so these endpoints need the token even to read.
+
 ## Settings file
 
 `rbp-server --config server.json`; see [the example](remote/server.example.json). Relative
@@ -173,6 +198,12 @@ Send `Authorization: Bearer <token>`.
 | `GET /api/projects` | Projects and their tasks, with what is wrong with any of them |
 | `POST /api/projects/{project}/tasks/{task}/run` | Queue a project's task |
 | `POST /api/projects/{project}/chains/{chain}/run` | Queue a chain; `{"skip": ["task"]}` leaves steps out |
+| `PUT`, `GET`, `DELETE /api/projects/{project}/scripts/{path}.py` | Send, read or remove a script |
+| `GET /api/projects/{project}/scripts` | List the scripts sent for a project |
+| `POST /api/projects/{project}/session` | Start a live session: `{"file": "relative.rvt"}`, optionally `open`, `idle_minutes`, `request_seconds` |
+| `GET /api/session` | The session which is queued or running |
+| `POST /api/session/run` | `{"script": "name.py", "keep_changes": false}` |
+| `POST /api/session/end` | End it |
 | `POST /api/runs/{id}/again` | Repeat a run; `{"failed_only": true}` for its unsuccessful files |
 
 ## Reporting progress from a script

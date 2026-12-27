@@ -57,6 +57,7 @@ fn setup() -> tempfile::TempDir {
         .to_string(),
     );
     write(&at("projects/broken.json"), "{");
+    write(&at("root/live.rvt"), "session");
     // gather -> use -> last, where `use` reads what `gather` wrote
     write(
         &at("library/export/nothing.py"),
@@ -401,4 +402,185 @@ async fn a_chain_step_which_does_not_exist_cannot_be_skipped() {
     let mut call = Call::new("POST", "/api/projects/chained/chains/all/run");
     call.body = Some(json!({"skip": ["gathr"]}));
     assert_eq!(call.send(&app).await.0, StatusCode::BAD_REQUEST);
+}
+
+const SCRIPTS: &str = "/api/projects/house/scripts";
+
+async fn send_script(app: &Router, name: &str, text: &str) -> StatusCode {
+    let request = Request::builder()
+        .method("PUT")
+        .uri(format!("{SCRIPTS}/{name}"))
+        .header("host", "localhost")
+        .header("authorization", "Bearer secret")
+        .body(Body::from(text.to_string()))
+        .unwrap();
+    app.clone().oneshot(request).await.unwrap().status()
+}
+
+async fn post(app: &Router, url: &str, body: Value) -> (StatusCode, Value) {
+    let mut call = Call::new("POST", url);
+    call.body = Some(body);
+    call.send(app).await
+}
+
+/// The session's run once request `number` has finished.
+async fn answered(app: &Router, id: &str, number: usize) -> Value {
+    for _ in 0..200 {
+        let url = format!("/api/runs/{id}");
+        let (_, run) = Call::new("GET", &url).send(app).await;
+        let state = run["session"]["requests"][number - 1]["state"].as_str();
+        if !matches!(state, Some("waiting" | "running")) {
+            return run;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("request {number} was not answered");
+}
+
+#[tokio::test]
+async fn scripts_are_kept_for_a_project_and_need_the_token() {
+    let folder = setup();
+    let app = router(open(folder.path(), true));
+    assert_eq!(
+        send_script(&app, "checks/walls.py", "walls").await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, names) = Call::new("GET", SCRIPTS).send(&app).await;
+    assert_eq!(names, json!(["checks/walls.py"]));
+
+    for bad in [
+        "a.txt",
+        ".hidden.py",
+        "checks/%2E%2E/%2E%2E/x.py",
+        "a%5Cb.py",
+        "c%3A.py",
+    ] {
+        assert_eq!(
+            send_script(&app, bad, "x").await,
+            StatusCode::BAD_REQUEST,
+            "{bad}"
+        );
+    }
+    let url = "/api/projects/nowhere/scripts";
+    assert_eq!(
+        Call::new("GET", url).send(&app).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Watching is open here, but not reading code.
+    for url in [SCRIPTS.to_string(), format!("{SCRIPTS}/checks/walls.py")] {
+        let mut call = Call::new("GET", &url);
+        call.token = false;
+        assert_eq!(call.send(&app).await.0, StatusCode::UNAUTHORIZED, "{url}");
+    }
+    let url = format!("{SCRIPTS}/checks/walls.py");
+    assert_eq!(
+        Call::new("DELETE", &url).send(&app).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, names) = Call::new("GET", SCRIPTS).send(&app).await;
+    assert_eq!(names, json!([]));
+}
+
+#[tokio::test]
+async fn a_session_runs_one_script_after_another() {
+    let folder = setup();
+    let server = open(folder.path(), false);
+    let app = router(server.clone());
+    tokio::spawn(server.clone().work());
+    send_script(&app, "good.py", "look at walls").await;
+    send_script(&app, "bad.py", "fail").await;
+
+    let run = |script: &str| json!({ "script": script });
+    assert_eq!(
+        post(&app, "/api/session/run", run("good.py")).await.0,
+        StatusCode::CONFLICT
+    );
+    let start = "/api/projects/house/session";
+    assert_eq!(
+        post(&app, start, json!({"file": "../x.rvt"})).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let (status, created) = post(&app, start, json!({"file": "live.rvt"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["id"].as_str().unwrap();
+    assert_eq!(
+        post(&app, start, json!({"file": "live.rvt"})).await.0,
+        StatusCode::CONFLICT
+    );
+
+    let (status, asked) = post(&app, "/api/session/run", run("good.py")).await;
+    assert_eq!(status, StatusCode::CREATED, "{asked}");
+    let seen = answered(&app, id, 1).await;
+    assert_eq!(
+        seen["session"]["requests"][0]["state"], "succeeded",
+        "{seen}"
+    );
+    assert_eq!(seen["session"]["ready"], true);
+
+    post(&app, "/api/session/run", run("bad.py")).await;
+    let seen = answered(&app, id, 2).await;
+    let second = &seen["session"]["requests"][1];
+    assert_eq!(second["state"], "failed", "{seen}");
+    assert_eq!(second["message"], "boom");
+    assert_ne!(
+        second["output_folder"],
+        seen["session"]["requests"][0]["output_folder"]
+    );
+
+    // A library script, and what it printed from where the request says.
+    let body = json!({"script": "export/export.py", "keep_changes": true});
+    post(&app, "/api/session/run", body).await;
+    let seen = answered(&app, id, 3).await;
+    let from = &seen["session"]["requests"][2]["console_from"];
+    let url = format!("/api/runs/{id}/files/0/console?from={from}");
+    let (_, console) = Call::new("GET", &url).send(&app).await;
+    let text = console["text"].as_str().unwrap();
+    assert!(text.starts_with("ran: plain"), "{text}");
+    assert!(text.contains("keep_changes=true"), "{text}");
+    assert_eq!(
+        post(&app, "/api/session/run", run("none.py")).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    assert_eq!(
+        post(&app, "/api/session/end", json!({})).await.0,
+        StatusCode::ACCEPTED
+    );
+    let ended = finished(&app, id).await;
+    assert_eq!(ended["state"], "succeeded", "{ended}");
+    assert_eq!(ended["session"]["ready"], false);
+    let (_, current) = Call::new("GET", "/api/session").send(&app).await;
+    assert_eq!(current, Value::Null);
+
+    // Its history is still there after a restart.
+    server.shut_down();
+    let app = router(open(folder.path(), false));
+    let (_, again) = Call::new("GET", &format!("/api/runs/{id}"))
+        .send(&app)
+        .await;
+    assert_eq!(
+        again["session"]["requests"][1]["state"], "failed",
+        "{again}"
+    );
+}
+
+#[tokio::test]
+async fn a_request_which_takes_too_long_ends_the_session() {
+    let folder = setup();
+    let server = open(folder.path(), false);
+    let app = router(server.clone());
+    tokio::spawn(server.clone().work());
+    send_script(&app, "slow.py", "forever").await;
+
+    let start = "/api/projects/house/session";
+    let body = json!({"file": "live.rvt", "request_seconds": 1});
+    let (_, created) = post(&app, start, body).await;
+    let id = created["id"].as_str().unwrap();
+    post(&app, "/api/session/run", json!({"script": "slow.py"})).await;
+    let ended = finished(&app, id).await;
+    assert_eq!(ended["state"], "failed", "{ended}");
+    let message = ended["files"][0]["message"].as_str().unwrap();
+    assert!(message.contains("request 1 did not finish"), "{message}");
+    assert_eq!(ended["session"]["requests"][0]["state"], "not_finished");
 }

@@ -69,7 +69,8 @@ one central file opened detached with worksets closed.
 | MCP server | Not started | |
 | Chains of tasks | Done | Two step chain run with Revit |
 | Several Revit instances on one run | Done | Two seen with Revit on an 8 GB VM |
-| Live session: keep a model open and run test scripts against it | Not started | Next after chains and parallel instances |
+| Live session: keep a model open and run test scripts against it | In progress | Automated tests; not yet run with Revit |
+| Send scripts to the server for a project | In progress | Automated tests; not yet run with Revit |
 | Reuse a Revit session for several files | Not started | |
 | Preview a run's files | Not started | |
 | Create and edit projects in the page | Not started | |

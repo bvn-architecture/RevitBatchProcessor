@@ -74,6 +74,41 @@ fn main() -> Result<()> {
             }
             emit(if arrived()? >= 2 { ok } else { failed })?;
         }
+        // A live session. A sent script's text says how its request goes.
+        "session" => {
+            emit(started)?;
+            emit(json!({"event": "ready"}))?;
+            let requests = Path::new(
+                job["session"]["requests"]
+                    .as_str()
+                    .context("no requests folder")?,
+            );
+            let mut number = 1;
+            loop {
+                let path = requests.join(format!("{number:04}.json"));
+                if path.is_file() {
+                    let request: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+                    let text =
+                        std::fs::read_to_string(request["script"].as_str().context("no script")?)?;
+                    emit(json!({"event": "request", "number": number}))?;
+                    println!("ran: {}", text.trim());
+                    println!("keep_changes={}", request["keep_changes"]);
+                    if text.contains("forever") {
+                        forever();
+                    }
+                    let good = !text.contains("fail");
+                    let message = if good { "" } else { "boom" };
+                    emit(json!({"event": "request_done", "number": number,
+                                "ok": good, "message": message}))?;
+                    number += 1;
+                } else if requests.join("end").is_file() {
+                    emit(ok)?;
+                    break;
+                } else {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        }
         "crash" => {
             emit(started)?;
             std::process::exit(3);

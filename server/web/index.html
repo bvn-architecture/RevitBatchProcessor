@@ -30,6 +30,19 @@
 <body>
 <h1>Revit batch tasks</h1>
 <p id="problem" role="alert"></p>
+<section id="session-section" hidden>
+  <h2>Live session</h2>
+  <div class="row"><strong id="session-title"></strong><button id="session-end">End session</button></div>
+  <div id="session-state" class="soft"></div>
+  <p>
+    <input id="session-script" list="session-scripts" placeholder="script, e.g. checks/walls.py" size="40">
+    <datalist id="session-scripts"></datalist>
+    <button id="session-run">Run</button>
+    <label><input type="checkbox" id="session-keep"> keep its changes to the model</label>
+  </p>
+  <p><label>Send a script from this computer and run it: <input type="file" id="session-file" accept=".py"></label></p>
+  <ul id="session-requests"></ul>
+</section>
 <section id="projects-section" hidden>
   <h2>Projects</h2>
   <ul id="projects"></ul>
@@ -72,8 +85,8 @@ function elapsed(since) {
   return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 }
 
-// Anything which changes something. Asks for the token the first time.
-async function post(url, body) {
+// Anything which changes something, or reads code. Asks for the token the first time.
+async function post(url, body, method = "POST", type = "application/json") {
   if (!token) {
     token = (prompt("Access token, as printed when the server started:") || "").trim();
     if (!token) return;
@@ -82,9 +95,9 @@ async function post(url, body) {
   let response;
   try {
     response = await fetch(url, {
-      method: "POST",
-      headers: { ...headers(), "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      method,
+      headers: { ...headers(), "Content-Type": type },
+      body: body === undefined || type !== "application/json" ? body : JSON.stringify(body),
     });
   } catch (error) {
     alert("Cannot reach the server. " + error.message);
@@ -98,6 +111,7 @@ async function post(url, body) {
     alert((await response.text()) || "The server answered " + response.status);
   }
   refresh();
+  return response.ok;
 }
 async function cancelRun(run) {
   if (confirm(`Cancel "${run.task}"?`)) await post(`/api/runs/${run.id}/cancel`);
@@ -235,7 +249,7 @@ function recentRow(run) {
     run.output_folder ? el("div", { className: "soft path" }, "Output: " + run.output_folder) : null,
     run.library_commit
       ? el("div", { className: "soft" }, "Script library: " + run.library_commit) : null,
-    againButtons(run),
+    run.session ? el("ul", {}, ...run.session.requests.map(requestRow)) : againButtons(run),
     el("ul", {}, ...run.files.map(file => fileRow(run, file))));
   details.ontoggle = () => details.open ? open.add(run.id) : open.delete(run.id);
   return el("li", {}, details);
@@ -274,11 +288,74 @@ function chainRow(project, chain) {
           el("label", {}, box, ` ${name}  `))));
 }
 
+function startSession(project) {
+  const file = (prompt(`Open which file of "${project.name}"? Relative to ${project.root}`) || "").trim();
+  if (file) post(`/api/projects/${encodeURIComponent(project.name)}/session`, { file });
+}
+
+const requestRow = request => el("li", {},
+  el("div", { className: "row" }, el("span", { className: "path" }, `${request.number}. ${request.script}`),
+     stateText(request.state)),
+  request.message ? el("pre", {}, request.message) : null,
+  el("div", { className: "soft path" }, "Output: " + request.output_folder));
+
+let session = null;  // the run of the session which is queued or running
+let scriptsDue = 0;
+
+async function refreshSession(status) {
+  session = [status.current, ...status.queued].filter(Boolean).find(r => r.session) || null;
+  document.getElementById("session-section").hidden = !session;
+  if (!session) return;
+  const info = session.session;
+  const running = info.requests.find(r => r.state === "running");
+  document.getElementById("session-title").textContent = `${info.project}: ${fileName(info.file)}`;
+  document.getElementById("session-state").textContent =
+    session.state === "queued" ? "Waiting for earlier runs…"
+    : !info.ready ? "Starting Revit and opening the model…"
+    : running ? `Running ${running.script}…` : "Ready.";
+  fill("session-requests", info.requests, requests => [...requests].reverse().map(requestRow));
+  // Only those who can run scripts may list them.
+  if (token && Date.now() > scriptsDue) {
+    scriptsDue = Date.now() + 5000;
+    const response = await fetch(`/api/projects/${encodeURIComponent(info.project)}/scripts`,
+                                 { headers: headers() });
+    if (response.ok) {
+      document.getElementById("session-scripts").replaceChildren(
+        ...(await response.json()).map(name => el("option", { value: name })));
+    }
+  }
+}
+
+async function runInSession(script) {
+  const keep_changes = document.getElementById("session-keep").checked;
+  if (!await post("/api/session/run", { script, keep_changes })) return;
+  const file = session && session.files.find(f => f.log_folder);
+  if (file && !(watching && watching.id === session.id)) showConsole(session, file);
+}
+document.getElementById("session-run").onclick = () => {
+  const script = document.getElementById("session-script").value.trim();
+  if (script) runInSession(script);
+};
+document.getElementById("session-file").onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = "";  // so the same file can be sent again once edited
+  if (!file || !session) return;
+  const url = `/api/projects/${encodeURIComponent(session.session.project)}/scripts/${encodeURIComponent(file.name)}`;
+  if (await post(url, await file.text(), "PUT", "text/plain")) {
+    document.getElementById("session-script").value = file.name;
+    runInSession(file.name);
+  }
+};
+document.getElementById("session-end").onclick = () => {
+  if (confirm("End the session? Revit closes without saving.")) post("/api/session/end");
+};
+
 function projectRow(project) {
   return el("li", {},
     el("div", { className: "row" }, el("strong", {}, project.name),
        el("span", { className: "soft path" },
-          project.root ? `Revit ${project.revit_version} · ${project.root}` : "")),
+          project.root ? `Revit ${project.revit_version} · ${project.root}` : ""),
+       project.error ? null : el("button", { onclick: () => startSession(project) }, "Live session…")),
     project.error ? el("pre", { className: "error" }, project.error) : null,
     el("ul", {}, ...project.tasks.map(task => el("li", {},
       el("div", { className: "row" }, el("span", {}, task.name),
@@ -323,6 +400,7 @@ async function refresh() {
     problem.textContent = "";
     busy = [status.current, ...status.queued].filter(Boolean).map(r => r.task);
     await refreshProjects();
+    await refreshSession(status);
     // Always redrawn, so the elapsed time moves.
     document.getElementById("current").replaceChildren(...currentView(status.current));
     fill("queued", status.queued, runs => runs.length

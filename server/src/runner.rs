@@ -22,7 +22,10 @@ use crate::context;
 use crate::host;
 use crate::progress::Tail;
 use crate::provider;
-use crate::report::{Activity, FileReport, FileState, Report, RunState, ScriptPosition};
+use crate::report::{
+    Activity, FileReport, FileState, Report, RequestOutcome, RunState, ScriptPosition,
+    SessionActivity,
+};
 use crate::task::{FileSource, OpenMode, Task, Then};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
@@ -69,6 +72,17 @@ enum Event {
         name: String,
         number: u32,
         count: u32,
+    },
+    /// A live session is waiting for requests.
+    Ready,
+    Request {
+        number: u32,
+    },
+    RequestDone {
+        number: u32,
+        ok: bool,
+        #[serde(default)]
+        message: String,
     },
     Finished {
         status: Status,
@@ -539,6 +553,7 @@ async fn run_file(
             "scripts": task.scripts,
             "python_path": task.python_path,
             "context_path": context_file,
+            "session": task.live,
         }))?,
     )?;
 
@@ -614,6 +629,10 @@ async fn monitor(
     let mut batchrvt_gone: Option<Instant> = None;
     let mut revit_checked: Option<Instant> = None;
     let mut revit_pid = None;
+    // The session ends itself when idle; this is in case it cannot.
+    let idle_limit = seconds(task.live.as_ref().map_or(0, |l| l.idle_s) + 60);
+    let request_limit = seconds(task.live.as_ref().map_or(0, |l| l.request_s));
+    let mut request = None;
 
     loop {
         // Check for exit before reading, so the last events cannot be missed.
@@ -664,7 +683,35 @@ async fn monitor(
                             count,
                         }),
                         progress: None,
+                        session: None,
                     };
+                }
+                Event::Ready => {
+                    activity.session = Some(SessionActivity::default());
+                    limit = Instant::now() + idle_limit;
+                }
+                Event::Request { number } => {
+                    let session = activity.session.get_or_insert_default();
+                    session.requests.push(RequestOutcome {
+                        number,
+                        ok: None,
+                        message: None,
+                    });
+                    request = Some(number);
+                    limit = Instant::now() + request_limit;
+                }
+                Event::RequestDone {
+                    number,
+                    ok,
+                    message,
+                } => {
+                    let session = activity.session.get_or_insert_default();
+                    if let Some(done) = session.requests.iter_mut().find(|r| r.number == number) {
+                        done.ok = Some(ok);
+                        done.message = (!message.is_empty()).then_some(message);
+                    }
+                    request = None;
+                    limit = Instant::now() + idle_limit;
                 }
                 Event::Finished { status, message } if outcome.is_none() => {
                     let state = match status {
@@ -713,7 +760,12 @@ async fn monitor(
                 "the task time limit was reached".to_string(),
             ))
         } else if now >= limit {
-            let message = if started {
+            let message = if let Some(number) = request {
+                format!(
+                    "request {number} did not finish within {}s",
+                    request_limit.as_secs()
+                )
+            } else if started {
                 format!(
                     "scripts did not finish within {}s",
                     task.timeouts.per_file_s

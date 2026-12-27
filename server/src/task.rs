@@ -38,6 +38,10 @@ pub struct Task {
     /// Seconds between starting one instance and the next. The server's setting if absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance_stagger_s: Option<u64>,
+    /// Set for a live session, whose one script waits for others to run. Never accepted
+    /// from a client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live: Option<Live>,
     /// Set for a project's task. Never accepted from a client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<RunContext>,
@@ -59,6 +63,17 @@ pub struct RunContext {
     /// The output folders of other tasks on this project, filled in as the run starts.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub outputs: std::collections::BTreeMap<String, PathBuf>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Live {
+    /// Where requests are put for the session to take.
+    pub requests: PathBuf,
+    /// The session ends after this long without a request.
+    pub idle_s: u64,
+    /// The longest one request may take.
+    pub request_s: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
