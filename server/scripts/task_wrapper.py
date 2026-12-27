@@ -5,6 +5,8 @@
 #
 # The job file path arrives as the RBP task data.
 
+import sys
+
 import clr
 import System
 from System.IO import File, Path
@@ -31,6 +33,24 @@ def WriteEvent(eventsPath, **values):
     return
 
 
+class ConsoleWriter(object):
+    """Stands in for sys.stdout: inside Revit what a script prints is otherwise lost."""
+
+    def __init__(self):
+        self.pending = ""
+
+    def write(self, text):
+        lines = (self.pending + text).split("\n")
+        self.pending = lines.pop()
+        for line in lines:
+            Output(line.rstrip("\r"))
+
+    def flush(self):
+        if self.pending:
+            Output(self.pending)
+            self.pending = ""
+
+
 def Prepare(job):
     # Test these for None only: the truth of a JSON value is a conversion to Boolean,
     # which fails for a string.
@@ -44,6 +64,16 @@ def Prepare(job):
 
 
 def Main():
+    original = sys.stdout, sys.stderr
+    sys.stdout = sys.stderr = ConsoleWriter()
+    try:
+        RunScripts()
+    finally:
+        sys.stdout.flush()
+        sys.stdout, sys.stderr = original
+
+
+def RunScripts():
     job = ReadJob()
     eventsPath = str(job["events_path"])
     # lets the server watch this Revit, among others which may be running
