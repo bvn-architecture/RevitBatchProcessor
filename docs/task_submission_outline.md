@@ -59,7 +59,7 @@ One folder of scripts, used by every project, so a fix is made once.
 
 | Point | Suggestion |
 |---|---|
-| Where | Its own private repository beside the server, set once in the server settings. A fix then needs no rebuild, and office scripts stay out of this public fork |
+| Where | `Samples\Flows\Server` in SampleCodeRevitBatchProcessor, set once in the server settings. A fix needs no rebuild of the server |
 | How tasks name scripts | Relative to the library: `export_nwc/export_nwc.py` |
 | A version of its own | Only where needed: `export_nwc/2027/export_nwc.py` is used for Revit 2027, otherwise `export_nwc/export_nwc.py` |
 | Shared libraries (duHast) | The server settings name one folder per Revit version. Tasks and projects do not mention it |
@@ -70,6 +70,36 @@ A project must state its Revit version, so that the server can choose before sta
 
 A bad fix reaches every project at once. Git rolls it back; pinning a project to an older
 version is left until it is needed.
+
+## File lists from scripts
+
+Besides a fixed list and a folder, a file set can be built by a script in the library. It runs
+outside Revit before the task and hands its list to the server:
+
+```json
+"families": { "script": "family_report/select_families.py" }
+```
+
+```python
+import rbp
+
+rbp.set_files(paths)
+```
+
+A script returns one list. It does not split it for several Revit instances: the server shares
+the files out.
+
+## Chains
+
+The Chain is to be rewritten for the server. A chain is a list of tasks run in order on one
+project:
+
+| Point | Behaviour |
+|---|---|
+| Passing results on | A task reads an earlier task's output folder with `rbp.output_of("family-report")` |
+| A task fails | The chain stops, as the later tasks would work on incomplete data |
+| Nothing to process | The task is skipped and the chain carries on |
+| Choosing steps | Tasks can be switched off when starting the chain |
 
 ## Folders (under discussion)
 
@@ -106,19 +136,23 @@ prefix = rbp.value("view_prefix")
 | 7 | Run from another computer | `vm.py <host> projects`, `vm.py <host> run <project> <task>` |
 | 8 | Run again | Repeat a run, or only its files which did not succeed |
 | 9 | Move the two sample scripts | The export and the family report go into the library and use `rbp` |
+| 10 | File lists from scripts | The third kind of file set |
 
-### Stage 2: later, if wanted
+### Stage 2: what The Chain needs, then the rest
 
 | # | Feature | What it means |
 |---|---|---|
-| 10 | Preview | Show which files a run would process, without opening Revit |
-| 11 | Create and edit in the page | Forms instead of writing JSON |
+| 11 | Chains | Tasks in sequence, passing results on |
+| 12 | Parallel Revit instances | Each takes the next file from a shared queue, started some time apart |
+| 13 | Reuse a Revit session | Several files per Revit start, for large family libraries |
+| 14 | Preview | Show which files a run would process, without opening Revit |
+| 15 | Create and edit in the page | Forms instead of writing JSON |
 
 Scheduling (step 7 of [the plan](task_server_plan.md)) would start a project and task in the same way.
 
 ## Not included
 
-- Scheduling, notifications and Revit session reuse.
+- Scheduling and notifications.
 - User accounts. The single access token stays.
 - Serving results at a fixed location for other tools to read.
 - Stopping a script from writing outside its output folder.
@@ -134,7 +168,6 @@ Scheduling (step 7 of [the plan](task_server_plan.md)) would start a project and
 
 | Question | Suggestion |
 |---|---|
-| Where should project and task files live? | In the script library repository, in their own folders |
+| Where should project and task files live? | Task files in the script library. Project files outside it, as the repository is public and they name real projects |
 | Output inside the source folder, or separate? | Inside by default, separate where the source is shared or read-only |
-| Do tasks need another task's output, as the flows of The Chain do? | If so, the server must tell a task where an earlier one wrote |
 | What does a real project's output folder structure look like? | An example would settle the output pattern |
