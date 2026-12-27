@@ -163,11 +163,8 @@ prefix = rbp.value("view_prefix")
 | 16 | Preview | Show which files a run would process, without opening Revit |
 | 17 | Create and edit in the page | Forms instead of writing JSON |
 
-**Live session (next after 12 and 13, before 14 to 17).** Revit opens one model and keeps it
-open while scripts are sent to it, so that trying a change to a script takes seconds instead of a
-model opening each time. Open points: whether changes a test makes to the model are rolled back,
-reloading edited scripts and libraries, and whether the model must be looked at in Revit between
-tests. To be outlined before it is built.
+**Live session** (next after 12 and 13, before 14 to 17) keeps a model open for testing scripts;
+see [its outline](live_session_outline.md).
 
 Scheduling (step 7 of [the plan](task_server_plan.md)) would start a project and task in the same way.
 
