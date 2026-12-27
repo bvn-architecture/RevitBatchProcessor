@@ -1,0 +1,131 @@
+import { CommitInput } from "./CommitInput";
+import { type Block, type Check, filesText, gatherer, type Step } from "./model";
+
+interface Props {
+  step: Step;
+  index: number;
+  steps: Step[];
+  blocks: Block[];
+  check: Check | undefined;
+  change: (step: Step) => void; // the step's settings changed
+  toggle: (off: boolean) => void;
+  move: (to: number) => void;
+  remove: () => void;
+  drop: (event: React.DragEvent) => void;
+}
+
+const WORKSETS = ["open_all", "close_all", "last_viewed"];
+
+function Settings({ step, block, change }: { step: Step; block: Block; change: (step: Step) => void }) {
+  const number = (key: "instances" | "instance_stagger_s" | "per_file_s", label: string,
+                  placeholder: number | string, least: number) => (
+    <label>
+      {label}{" "}
+      <CommitInput type="number" min={least} placeholder={String(placeholder)} value={String(step[key] ?? "")}
+                   commit={(text) => {
+                     const { [key]: _, ...rest } = step;
+                     change(text === "" ? rest : { ...rest, [key]: Math.max(least, Math.floor(Number(text))) });
+                   }} />
+    </label>
+  );
+  return (
+    <details className="settings">
+      <summary className="soft">Settings</summary>
+      {number("instances", "Revit instances", block.instances, 1)}
+      {number("instance_stagger_s", "Seconds between them", block.instance_stagger_s ?? "server's", 0)}
+      {number("per_file_s", "Seconds allowed per file", block.per_file_s, 1)}
+      <label>
+        Worksets{" "}
+        <select value={step.worksets || ""} onChange={(e) => {
+          const { worksets: _, ...rest } = step;
+          change(e.target.value ? { ...rest, worksets: e.target.value } : rest);
+        }}>
+          <option value="">as the task ({block.worksets.replace("_", " ")})</option>
+          {WORKSETS.map((w) => <option key={w} value={w}>{w.replace("_", " ")}</option>)}
+        </select>
+      </label>
+    </details>
+  );
+}
+
+/** A value the task's scripts read, set for this step alone. */
+function Value({ step, declared, change }:
+  { step: Step; declared: Block["settings"][number]; change: (step: Step) => void }) {
+  return (
+    <label>
+      {declared.label}{" "}
+      <CommitInput type="text" placeholder={declared.default} value={step.values?.[declared.name] ?? ""}
+                   commit={(text) => {
+                     const values = { ...step.values };
+                     if (text.trim() === "") delete values[declared.name];
+                     else values[declared.name] = text.trim();
+                     const { values: _, ...rest } = step;
+                     change(Object.keys(values).length ? { ...rest, values } : rest);
+                   }} />
+    </label>
+  );
+}
+
+export function StepCard(props: Props) {
+  const { step, index, steps, blocks, check, change } = props;
+  const block = blocks.find((b) => b.name === step.task);
+  const title = (name: string) => blocks.find((b) => b.name === name)?.title || name;
+  const wrong = !block || block.error || check?.problems.length;
+  const from = block ? gatherer(blocks, steps, block, index) : -1;
+
+  // What a step reads from others, and whether they come before it.
+  const reads = (block?.needs_output_of || []).map((other) => {
+    const at = steps.findIndex((s) => s.task === other);
+    if (at >= 0 && at < index) return <div key={other} className="soft">reads step {at + 1}: {title(other)}</div>;
+    return (
+      <div key={other} className={at > index ? "bad" : "soft"}>
+        {at > index ? `reads ${title(other)}, which must come before this step`
+          : `reads the last successful run of ${title(other)}`}
+      </div>
+    );
+  });
+
+  return (
+    <li>
+      {index > 0 && <div className="link">↓</div>}
+      <div className={"card step" + (wrong ? " wrong" : "") + (step.off ? " off" : "")} draggable
+           onDragStart={(e) => e.dataTransfer.setData("text/plain", "step:" + index)}
+           onDragOver={(e) => e.preventDefault()}
+           onDrop={props.drop}>
+        <div className="row">
+          <strong>{index + 1}. {title(step.task)}</strong>
+          <span>
+            <button title="Move up" disabled={index === 0} onClick={() => props.move(index - 1)}>▲</button>
+            <button title="Move down" disabled={index === steps.length - 1}
+                    onClick={() => props.move(index + 1)}>▼</button>
+            <button title="Remove" onClick={props.remove}>✕</button>
+          </span>
+        </div>
+        {block ? (
+          <div className="soft">
+            {block.provides_files || from < 0 ? filesText(block)
+              : `files: the ${block.uses_files} gathered by step ${from + 1}`}
+            {block.needs_values.length ? ` · values: ${block.needs_values.join(", ")}` : ""}
+          </div>
+        ) : <div className="bad">There is no such task.</div>}
+        {!!block?.settings.length && (
+          <div className="settings">
+            {block.settings.map((s) => <Value key={s.name} step={step} declared={s} change={change} />)}
+          </div>
+        )}
+        {reads}
+        <label className="soft">
+          <input type="checkbox" checked={!step.off} onChange={(e) => props.toggle(!e.target.checked)} /> run this step
+        </label>
+        {block && !block.error && !block.provides_files && <Settings step={step} block={block} change={change} />}
+        {check?.files && (
+          <details>
+            <summary className="soft">{check.files}</summary>
+            {check.preview.map((file) => <div key={file} className="soft path">{file}</div>)}
+          </details>
+        )}
+        {(check?.problems || []).map((problem) => <div key={problem} className="bad path">{problem}</div>)}
+      </div>
+    </li>
+  );
+}

@@ -1,0 +1,14 @@
+/* What both pages share. A page's own style.css holds only its layout and what the other page
+   does not have, scoped by the page's class. */
+body { font: 15px/1.5 system-ui, sans-serif; margin: 8px; }
+.page { margin: 0 auto; padding: 1.5rem; }
+h1 { font-size: 1.3rem; }
+h2 { font-size: 1rem; }
+button, input, select { font: inherit; }
+summary { cursor: pointer; }
+.card { border: 1px solid var(--line); border-radius: 8px; }
+.row { display: flex; justify-content: space-between; gap: 1rem; }
+.soft { color: var(--soft); }
+.path { overflow-wrap: anywhere; }
+.bad { color: var(--bad); }
+.good { color: var(--good); }

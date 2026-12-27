@@ -1,0 +1,24 @@
+.flows-page { max-width: 62rem; }
+.flows-page h2 { margin: 0 0 .5rem; }
+.flows-page .bar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .75rem 0; }
+.flows-page .columns { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
+#blocks-column { flex: 1 1 14rem; }
+#flow-column { flex: 3 1 26rem; }
+/* The blocks scroll on their own, and stay in view beside a long flow, so that they can be dragged onto it. */
+#blocks { max-height: 60vh; overflow-y: auto; margin-top: .5rem; padding-right: .4rem; }
+@media (min-width: 46rem) {
+  #blocks-column { position: sticky; top: 1rem; display: flex; flex-direction: column;
+                   max-height: calc(100vh - 12rem); min-height: 20rem; }
+  #blocks { flex: 1; min-height: 0; max-height: none; }
+}
+.flows-page ul, .flows-page ol { list-style: none; padding: 0; margin: 0; }
+.flows-page .card { padding: .6rem .8rem; }
+.flows-page .block { margin-bottom: .5rem; cursor: grab; }
+.flows-page .row { gap: .75rem; align-items: baseline; }
+.flows-page .soft { font-size: .9rem; }
+.link { text-align: center; color: var(--soft); min-height: 1.6rem; font-size: .9rem; }
+.step.wrong { border-color: var(--bad); }
+.step.off { opacity: .55; }
+.drop { border: 1px dashed var(--line); border-radius: 8px; padding: 1.5rem; text-align: center; }
+.settings label { display: inline-block; margin: .25rem .9rem .25rem 0; }
+.settings input[type=number] { width: 6rem; }

@@ -1,0 +1,28 @@
+.status-page { max-width: 56rem; }
+.status-page h2 { margin-top: 2rem; }
+.status-page .card { padding: 1rem; }
+.status-page .row { flex-wrap: wrap; }
+.status-page .block { display: block; }
+.status-page ul { list-style: none; padding: 0; margin: .5rem 0 0; }
+.status-page li { border-top: 1px solid var(--line); padding: .35rem 0; }
+.status-page progress { width: 100%; height: .8rem; accent-color: var(--busy); }
+.status-page pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; margin: .25rem 0; }
+
+/* states of runs and files, as the server names them */
+.succeeded { color: var(--good); }
+.failed, .aborted, .error, .timed_out, .script_error, .revit_crashed, .not_started,
+.missing_file, .interrupted { color: var(--bad); }
+.running { color: var(--busy); }
+
+#console-text { max-height: 32rem; overflow: auto; font: .8rem var(--mono); }
+.log-head { display: block; width: 100%; text-align: left; border: 0; background: none; color: inherit;
+            padding: .15rem 0; cursor: pointer; font: inherit; font-weight: 600; }
+.log-head.bad { color: var(--bad); }
+.log-body { border-left: 1px solid var(--line); margin-left: .35rem; padding-left: .7rem; }
+.log-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* .status-page: a state called "error" is coloured above, and these lines are also tinted */
+.status-page .log-line.error { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.log-line.warning { color: var(--busy); }
+#console .row { align-items: flex-end; }
+#console h2 { margin-bottom: .5rem; }
+#console .row span { margin-bottom: .5rem; }

@@ -126,7 +126,7 @@ values a step can set, e.g. a folder:
 **The console** shows a log in sections which open and close: start up, one per file (with the
 scripts and dialog boxes inside), and shut down. Errors are marked, their sections open, and
 **Next error** steps through them. A log cut off by a crash, or still being written, is shown
-as far as it goes. The rules are in `web/logview.js`.
+as far as it goes. The rules are in `src-js/status/logview/parser.ts`.
 
 ## Several Revit instances
 
@@ -311,6 +311,19 @@ that changes a model can apply the change twice.
 ## Not supported yet
 
 Dynamo scripts, cloud models, scripts before a task, notifications, parallel sessions, scheduling.
+
+## Front end
+
+React and TypeScript in `src-js/`. The build in `web/` is committed and compiled into the
+server, so building the server needs no Node. After a change (Node 24 or later):
+
+```
+npm ci
+npm run typecheck && npm test && npm run build
+```
+
+`npm run dev` serves the pages as they are edited, using the API of a server on port 8741.
+Rules for the code: [`docs/task_server_coding_conventions.md`](../docs/task_server_coding_conventions.md).
 
 ## Test
 

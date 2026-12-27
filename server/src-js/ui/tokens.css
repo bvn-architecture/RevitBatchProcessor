@@ -1,0 +1,10 @@
+/* The only place colours are written. */
+:root {
+  color-scheme: light dark;
+  --line: color-mix(in srgb, currentColor 18%, transparent);
+  --soft: color-mix(in srgb, currentColor 65%, transparent);
+  --good: #2e8b57;
+  --bad: #c8453c;
+  --busy: #3b7dd8;
+  --mono: ui-monospace, Consolas, monospace;
+}

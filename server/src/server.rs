@@ -32,9 +32,10 @@ mod session;
 
 pub use session::{History, Request as SessionRequest, RequestState, SessionView};
 
+// The front end, built from `src-js/` by `npm run build` and committed.
 const PAGE: &str = include_str!("../web/index.html");
-const FLOW_PAGE: &str = include_str!("../web/flows.html");
-const LOG_VIEW: &str = include_str!("../web/logview.js");
+const APP_JS: &str = include_str!("../web/app.js");
+const APP_CSS: &str = include_str!("../web/app.css");
 const RECENT_RUNS: usize = 20;
 /// The most console output returned by one request.
 const CONSOLE_CHUNK: u64 = 64 * 1024;
@@ -771,8 +772,9 @@ pub fn router(server: Arc<Server>) -> Router {
         .route_layer(middleware::from_fn_with_state(server.clone(), authorise));
     Router::new()
         .route("/", get(page))
-        .route("/flows", get(flow_page))
-        .route("/logview.js", get(log_view))
+        .route("/flows", get(page))
+        .route("/app.js", get(app_js))
+        .route("/app.css", get(app_css))
         .nest("/api", api)
         .layer(middleware::from_fn_with_state(server.clone(), local_only))
         .with_state(server)
@@ -816,24 +818,19 @@ async fn authorise(State(server): State<Arc<Server>>, request: Request, next: Ne
     }
 }
 
-fn html(page: &'static str) -> impl IntoResponse {
-    let policy = "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'";
-    ([(header::CONTENT_SECURITY_POLICY, policy)], Html(page))
-}
-
-async fn log_view() -> impl IntoResponse {
-    (
-        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-        LOG_VIEW,
-    )
-}
-
 async fn page() -> impl IntoResponse {
-    html(PAGE)
+    // nothing inline and nothing from elsewhere
+    let policy = "default-src 'self'";
+    ([(header::CONTENT_SECURITY_POLICY, policy)], Html(PAGE))
 }
 
-async fn flow_page() -> impl IntoResponse {
-    html(FLOW_PAGE)
+async fn app_js() -> impl IntoResponse {
+    let kind = "text/javascript; charset=utf-8";
+    ([(header::CONTENT_TYPE, kind)], APP_JS)
+}
+
+async fn app_css() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], APP_CSS)
 }
 
 async fn status(State(server): State<Arc<Server>>) -> Response {

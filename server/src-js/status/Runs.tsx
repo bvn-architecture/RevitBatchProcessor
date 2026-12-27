@@ -1,0 +1,127 @@
+import type { Act } from "./actions";
+import { elapsed, fileName, words } from "./format";
+import type { FileReport, Request, Run } from "./types";
+
+export type ShowConsole = (run: Run, file: FileReport) => void;
+
+const StateText = ({ state }: { state: string }) => <span className={state}>{words(state)}</span>;
+const Bar = ({ value, max }: { value: number; max: number }) => <progress value={value} max={Math.max(max, 1)} />;
+const chainText = (chain: { name: string; step: number; of: number }) =>
+  `Chain ${chain.name}: step ${chain.step} of ${chain.of}`;
+
+export function CancelButton({ run, act }: { run: Run; act: Act }) {
+  return (
+    <button onClick={() => {
+      if (confirm(`Cancel "${run.task}"?`)) void act(`/api/runs/${run.id}/cancel`);
+    }}>Cancel</button>
+  );
+}
+
+const ConsoleButton = ({ run, file, show }: { run: Run; file: FileReport; show: ShowConsole }) =>
+  file.log_folder ? <button onClick={() => show(run, file)}>Show console</button> : null;
+
+function RunningFile({ run, file, show }: { run: Run; file: FileReport; show: ShowConsole }) {
+  const script = file.activity?.script;
+  const progress = file.activity?.progress;
+  return (
+    <div>
+      <p className="path"><strong>{fileName(file.path)}</strong><span className="soft block">{file.path}</span></p>
+      <div className="row">
+        <span>{script ? `Script ${script.number} of ${script.count}: ${script.name}`
+          : "Starting Revit and opening the model…"}</span>
+        <span className="soft">{file.attempts > 1 ? `attempt ${file.attempts}, ` : ""}{elapsed(file.started_ms)}</span>
+      </div>
+      {progress && (
+        <>
+          <div className="row">
+            <span>{progress.label || "Progress"}</span>
+            <span className="soft">{progress.current} of {progress.total}</span>
+          </div>
+          <Bar value={progress.current} max={progress.total} />
+        </>
+      )}
+      <ConsoleButton run={run} file={file} show={show} />
+    </div>
+  );
+}
+
+export function Current({ run, act, show }: { run: Run | null | undefined; act: Act; show: ShowConsole }) {
+  if (!run) return <span className="soft">Nothing is running.</span>;
+  const done = run.files.filter((f) => !["pending", "running"].includes(f.state)).length;
+  const failed = run.files.filter((f) => !["pending", "running", "succeeded"].includes(f.state)).length;
+  return (
+    <>
+      <div className="row"><strong>{run.task}</strong><CancelButton run={run} act={act} /></div>
+      {run.chain && <div className="soft">{chainText(run.chain)}</div>}
+      <div className="soft">
+        {run.files.length
+          ? `${done} of ${run.files.length} files finished` + (failed ? `, ${failed} not successful` : "")
+          : "Finding files…"}
+      </div>
+      <Bar value={done} max={run.files.length} />
+      {run.message && <div>{run.message}</div>}
+      {/* several, if several instances of Revit are at work */}
+      {run.files.map((file, i) => file.state === "running"
+        && <RunningFile key={i} run={run} file={file} show={show} />)}
+    </>
+  );
+}
+
+export function RequestRow({ request }: { request: Request }) {
+  return (
+    <li>
+      <div className="row">
+        <span className="path">{request.number}. {request.script}</span>
+        <StateText state={request.state} />
+      </div>
+      {request.message && <pre>{request.message}</pre>}
+      <div className="soft path">Output: {request.output_folder}</div>
+    </li>
+  );
+}
+
+function Again({ run, act }: { run: Run; act: Act }) {
+  const failed = run.files.filter((f) => f.state !== "succeeded").length;
+  const again = (text: string, failed_only: boolean) => (
+    <button onClick={() => {
+      if (confirm(`${text}: "${run.task}"?`)) void act(`/api/runs/${run.id}/again`, { failed_only });
+    }}>{text}</button>
+  );
+  return (
+    <div>
+      {again("Run again", false)}{" "}
+      {failed > 0 && again(`Run the ${failed} unsuccessful again`, true)}
+    </div>
+  );
+}
+
+export function RecentRun({ run, act, show }: { run: Run; act: Act; show: ShowConsole }) {
+  return (
+    <li>
+      <details>
+        <summary>
+          {run.task} — <StateText state={run.state} />
+          <span className="soft"> {new Date(Number(run.id)).toLocaleString()}</span>
+        </summary>
+        {run.message && <pre>{run.message}</pre>}
+        {run.chain && <div className="soft">{chainText(run.chain)}</div>}
+        {run.output_folder && <div className="soft path">Output: {run.output_folder}</div>}
+        {run.library_commit && <div className="soft">Script library: {run.library_commit}</div>}
+        {run.session
+          ? <ul>{run.session.requests.map((r) => <RequestRow key={r.number} request={r} />)}</ul>
+          : <Again run={run} act={act} />}
+        <ul>
+          {run.files.map((file, i) => (
+            <li key={i}>
+              <div className="row"><span className="path">{file.path}</span><StateText state={file.state} /></div>
+              {file.message && <pre>{file.message}</pre>}
+              {file.log_folder && file.state !== "succeeded"
+                && <div className="soft path">Logs: {file.log_folder}</div>}
+              <ConsoleButton run={run} file={file} show={show} />
+            </li>
+          ))}
+        </ul>
+      </details>
+    </li>
+  );
+}

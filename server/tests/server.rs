@@ -196,3 +196,37 @@ async fn queue_cancel_and_restart() {
     tokio::spawn(server.clone().work());
     wait_for(&app, &ids[1], |run| run["state"] == "succeeded").await;
 }
+
+/// The policy refuses inline and foreign code, so everything a page asks for must come from here.
+#[tokio::test]
+async fn the_pages_may_load_every_file_they_ask_for() {
+    let folder = setup();
+    let app = router(open(folder.path()));
+    for page in ["/", "/flows"] {
+        let request = Request::get(page).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(
+            response.headers()["content-security-policy"],
+            "default-src 'self'"
+        );
+        let html = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let html = String::from_utf8(html.to_vec()).unwrap();
+        assert!(!html.contains("<style") && !html.contains("<script>"));
+        let files: Vec<&str> = html
+            .split(['<', '>'])
+            .filter(|tag| tag.starts_with("script") || tag.starts_with("link"))
+            .filter_map(|tag| tag.split_once("=\"/").map(|(_, rest)| rest))
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert_eq!(files.len(), 2, "{files:?}");
+        for file in files {
+            let request = Request::get(format!("/{file}"))
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{file}");
+        }
+    }
+}
