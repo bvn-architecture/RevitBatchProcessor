@@ -18,6 +18,10 @@ const LineView = memo(function LineView({ line }: { line: Line }) {
 
 export const SectionView = memo(function SectionView({ section, toggle }: Props) {
   const { open, errors, broken } = section;
+  const lines = () => section.items.map((item) => isSection(item)
+    ? <SectionView key={item.key} section={item} version={item.version} toggle={toggle} />
+    : <LineView key={item.key} line={item} />);
+  if (section.kind === "output") return <div className="log-section output">{lines()}</div>;
   let head = `${open ? "⊟" : "⊞"} ${section.title} · ${section.lines} lines`;
   if (errors) head += ` · ${errors} error${errors > 1 ? "s" : ""}`;
   if (broken) head += ` · ${broken}`;
@@ -28,11 +32,7 @@ export const SectionView = memo(function SectionView({ section, toggle }: Props)
         {head}
       </button>
       {open && (
-        <div className="log-body">
-          {section.items.map((item) => isSection(item)
-            ? <SectionView key={item.key} section={item} version={item.version} toggle={toggle} />
-            : <LineView key={item.key} line={item} />)}
-        </div>
+        <div className="log-body">{lines()}</div>
       )}
     </div>
   );

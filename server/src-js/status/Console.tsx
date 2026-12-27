@@ -20,7 +20,7 @@ interface Chunk {
 
 /** Follows the log until it is complete. Give it a new `key` to start over. */
 export function Console({ watched, close }: { watched: Watched; close: () => void }) {
-  const [model] = useState(() => new LogModel());
+  const [model] = useState(() => new LogModel(undefined, !watched.log.startsWith("files/")));
   const [, setDrawn] = useState(0);
   const [note, setNote] = useState("");
   const [target, setTarget] = useState<{ line: number } | null>(null);
@@ -103,8 +103,12 @@ export function Console({ watched, close }: { watched: Watched; close: () => voi
             const line = model.nextError();
             if (line !== null) setTarget({ line });
           }}>Next error</button>{" "}
-          <button onClick={change(() => model.all(true))}>Expand all</button>{" "}
-          <button onClick={change(() => model.all(false))}>Collapse all</button>{" "}
+          {watched.log.startsWith("files/") && (
+            <>
+              <button onClick={change(() => model.all(true))}>Expand all</button>{" "}
+              <button onClick={change(() => model.all(false))}>Collapse all</button>{" "}
+            </>
+          )}
           <button onClick={close}>Hide console</button>
         </span>
       </div>

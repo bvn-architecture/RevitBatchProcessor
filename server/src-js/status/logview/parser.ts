@@ -5,7 +5,7 @@
 // run which is still going simply stays open.
 
 export type Level = "" | "warning" | "error";
-export type Kind = "startup" | "processing" | "script" | "dialog" | "shutdown";
+export type Kind = "startup" | "processing" | "script" | "dialog" | "shutdown" | "output";
 
 /** Where the parser puts what it reads. All calls are about the current section. */
 export interface Sink {
@@ -40,7 +40,8 @@ export class Parser {
   private processed = false;
   private traceback = false;
 
-  constructor(private readonly sink: Sink) {}
+  /** `plain` is for output which is not a Revit log: errors are marked, nothing is grouped. */
+  constructor(private readonly sink: Sink, private readonly plain = false) {}
 
   /** Takes the log in pieces of any size. */
   feed(text: string): void {
@@ -95,6 +96,12 @@ export class Parser {
     const processing = task ? PROCESSING.exec(body) : null;
     let level = this.level(message, body);
     let last = false; // the file's section closes after this line
+
+    if (this.plain) {
+      if (!this.open.length) this.start("output", "Output");
+      this.sink.line(raw, level);
+      return;
+    }
 
     if (this.open[this.open.length - 1] === "dialog" && task) this.end("dialog");
 

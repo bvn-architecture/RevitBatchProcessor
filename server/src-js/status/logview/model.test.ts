@@ -75,3 +75,15 @@ describe("a log", () => {
     expect(all(model.sections).every((s) => s.open)).toBe(true);
   });
 });
+
+describe("output which is not a Revit log", () => {
+  it("is one open list of lines, with the errors marked", () => {
+    const model = new LogModel(100, true);
+    model.feed("Combining report files. ..[True]\nRunning script: x.py\nWriting :: [False]\n");
+    model.finish();
+    expect(model.sections).toHaveLength(1);
+    const output = model.sections[0]!;
+    expect([output.kind, output.open, output.lines, output.errors, output.broken])
+      .toEqual(["output", true, 3, 1, null]);
+  });
+});

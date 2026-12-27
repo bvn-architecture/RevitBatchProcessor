@@ -38,10 +38,12 @@ export class LogModel implements Sink {
   private kept: Placed[] = [];
   private errors: Placed[] = [];
   private at = -1;
-  private readonly parser = new Parser(this);
+  private readonly parser: Parser;
 
   /** `limit` is the number of lines kept in the page. */
-  constructor(private readonly limit = 20000) {}
+  constructor(private readonly limit = 20000, plain = false) {
+    this.parser = new Parser(this, plain);
+  }
 
   feed(text: string): void {
     this.parser.feed(text);
@@ -54,7 +56,7 @@ export class LogModel implements Sink {
   open(kind: Kind, title: string): void {
     const section: Section = {
       key: ++this.keys, kind, title, items: [], lines: 0, errors: 0, broken: null,
-      open: kind === "processing" || kind === "script", chosen: false, version: 0,
+      open: kind === "processing" || kind === "script" || kind === "output", chosen: false, version: 0,
     };
     const parent = this.stack[this.stack.length - 1];
     if (parent) parent.items.push(section);
