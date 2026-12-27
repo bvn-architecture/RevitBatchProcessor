@@ -51,7 +51,7 @@ one central file opened detached with worksets closed.
 | Keep queue and history across restarts | Done | Stored as files; an interrupted run is not restarted |
 | Access token, local connections by default | Done | |
 | Run scripts from approved folders only | Done | |
-| Parallel Revit sessions with a start delay | Not started | |
+| Parallel Revit sessions with a start delay | Done | Set per task or for the server |
 | Scheduled and recurring tasks | Not started | |
 
 ## Projects and tasks
@@ -67,8 +67,8 @@ one central file opened detached with worksets closed.
 | Run again, or only the unsuccessful files | In progress | |
 | Watch from the local network without the token | Done | Seen from another machine; refuses outside addresses |
 | MCP server | Not started | |
-| Chains of tasks | In progress | Automated tests only so far |
-| Several Revit instances on one run | In progress | Automated tests only so far |
+| Chains of tasks | Done | Two step chain run with Revit |
+| Several Revit instances on one run | Done | Two seen with Revit on an 8 GB VM |
 | Live session: keep a model open and run test scripts against it | Not started | Next after chains and parallel instances |
 | Reuse a Revit session for several files | Not started | |
 | Preview a run's files | Not started | |
