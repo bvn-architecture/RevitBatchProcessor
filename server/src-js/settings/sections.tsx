@@ -183,7 +183,7 @@ export function ChainsSection({ form, change, chains, warn }:
     <Block title={`Chains · ${form.chains.length} chosen`} warn={warn}
            hint="Tasks run one after another, from the script library.">
       <Choices chosen={form.chains} set={(names) => change({ chains: names })}
-               choices={chains.map((c) => ({ name: c.name, label: c.name, detail: c.tasks.join(" → ") }))} />
+               choices={chains.map((c) => ({ name: c.name, label: c.name, detail: c.error ?? c.tasks.join(" → ") }))} />
     </Block>
   );
 }

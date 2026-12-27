@@ -111,6 +111,7 @@ export interface Task {
 export interface Chain {
   name: string;
   tasks: string[];
+  error?: string | null;
 }
 
 /** File sets and values which the chosen tasks and chains need and the form lacks. */

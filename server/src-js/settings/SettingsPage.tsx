@@ -55,10 +55,10 @@ export function SettingsPage() {
     try {
       const [projects, tasks, flows, scripts] = await Promise.all([
         read<Options["projects"]>("/api/projects"), read<Task[]>("/api/blocks"),
-        read<(Chain & { saved: boolean; steps: { task: string }[] })[]>("/api/flows"),
+        read<{ name: string; saved: boolean; error?: string | null; steps: { task: string }[] }[]>("/api/flows"),
         read<string[]>("/api/library/scripts")]);
       // a project lists the library's chains, not the flows saved on the page
-      const chains = flows.filter((f) => !f.saved).map((f) => ({ name: f.name, tasks: f.steps.map((s) => s.task) }));
+      const chains = flows.filter((f) => !f.saved).map((f) => ({ name: f.name, error: f.error ?? null, tasks: f.steps.map((s) => s.task) }));
       setOptions({ projects, tasks, chains, scripts });
       setProblem("");
     } catch (error) {
