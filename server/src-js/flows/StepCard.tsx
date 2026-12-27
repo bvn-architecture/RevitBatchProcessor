@@ -1,5 +1,5 @@
 import { CommitInput } from "./CommitInput";
-import { type Block, type Check, filesText, gatherer, type Step } from "./model";
+import { type Block, type Check, filesText, frame, gatherer, RUNS, type Step } from "./model";
 
 interface Props {
   step: Step;
@@ -88,7 +88,8 @@ export function StepCard(props: Props) {
   return (
     <li>
       {index > 0 && <div className="link">↓</div>}
-      <div className={"card step" + (wrong ? " wrong" : "") + (step.off ? " off" : "")} draggable
+      <div className={"card step" + frame(block) + (wrong ? " wrong" : "") + (step.off ? " off" : "")}
+           title={block?.runs ? "Runs " + RUNS[block.runs] : undefined} draggable
            onDragStart={(e) => e.dataTransfer.setData("text/plain", "step:" + index)}
            onDragOver={(e) => e.preventDefault()}
            onDrop={props.drop}>

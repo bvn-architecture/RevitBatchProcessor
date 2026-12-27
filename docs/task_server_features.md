@@ -74,6 +74,7 @@ one central file opened detached with worksets closed.
 | Reuse a Revit session for several files | Not started | |
 | Preview a run's files | Not started | |
 | Flow builder: put tasks together on the page, check, save and run | Done | Saved, checked and run on the VM through the API; the page itself only in a simulated browser |
+| Flow builder: blocks framed by where their scripts run (in Revit, outside, both) | Done | |
 | Gather block: list files for later steps of a flow | Done | Flow run with Revit: gather families, then the report |
 | Console in sections: start up, each file, shut down; errors marked; copes with cut off and running logs | Done | Tested on real VM logs and a simulated browser |
 | All sample flows as task blocks | In progress | Load on the VM; blocks which save or sync need a licensed Revit |

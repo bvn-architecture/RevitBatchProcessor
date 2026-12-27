@@ -6,5 +6,8 @@
   --good: #2e8b57;
   --bad: #c8453c;
   --busy: #3b7dd8;
+  --runs-revit: #3b7dd8;
+  --runs-outside: #d98a1f;
+  --runs-both: #8a5bc4;
   --mono: ui-monospace, Consolas, monospace;
 }

@@ -40,11 +40,25 @@ struct Block {
     needs_values: Vec<String>,
     needs_output_of: Vec<String>,
     provides_files: Option<String>,
+    /// `null` for a task which cannot be read.
+    runs: Option<Runs>,
     settings: Vec<Setting>,
     instances: u32,
     instance_stagger_s: Option<u64>,
     per_file_s: u64,
     worksets: Worksets,
+}
+
+/// Where a task's scripts run. A project may also pick a block's files with a script, which
+/// is not the block's doing and not counted.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Runs {
+    Revit,
+    /// A gathering task.
+    Outside,
+    /// In Revit, then the `after` scripts outside it.
+    Both,
 }
 
 #[derive(Serialize)]
@@ -110,6 +124,15 @@ impl Server {
                     .as_ref()
                     .map_or_else(Vec::new, |t| t.needs_output_of.clone()),
                 provides_files: t.as_ref().and_then(|t| t.provides_files.clone()),
+                runs: t.as_ref().map(|t| {
+                    if t.provides_files.is_some() {
+                        Runs::Outside
+                    } else if t.after.is_empty() {
+                        Runs::Revit
+                    } else {
+                        Runs::Both
+                    }
+                }),
                 settings: t.as_ref().map_or_else(Vec::new, |t| t.settings.clone()),
                 instances: t.as_ref().map_or(1, |t| t.instances),
                 instance_stagger_s: t.as_ref().and_then(|t| t.instance_stagger_s),

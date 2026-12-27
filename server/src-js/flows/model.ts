@@ -1,5 +1,14 @@
 // The rules of the flow builder, apart from how it is drawn.
 
+/** Where a block's scripts run, as the server names it. */
+export const RUNS = {
+  revit: "in Revit",
+  outside: "outside Revit",
+  both: "in Revit, then outside it",
+};
+
+export const frame = (b: Block | undefined): string => (b?.runs ? ` runs-${b.runs}` : "");
+
 export interface Block {
   name: string;
   title?: string | null;
@@ -7,6 +16,7 @@ export interface Block {
   error?: string | null;
   uses_files: string;
   provides_files?: string | null;
+  runs?: keyof typeof RUNS | null;
   worksets: string;
   instances: number;
   instance_stagger_s?: number | null;
