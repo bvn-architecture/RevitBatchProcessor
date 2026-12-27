@@ -11,6 +11,8 @@ use crate::task::{FileSource, RunContext, Task};
 pub const CONTEXT_FILE: &str = "context.txt";
 /// Where a file list script's `rbp.set_files` writes, in the run folder.
 pub const FILES_FILE: &str = "selected-files.txt";
+/// The list a gathering step leaves in its output folder.
+pub const GATHERED_FILE: &str = "files.txt";
 
 pub struct Prepared {
     /// The task, with its scripts replaced by the copies.

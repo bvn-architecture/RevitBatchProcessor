@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 pub struct Task {
     pub name: String,
     pub files: FileSource,
+    /// Only lists its files, for later steps to work on; no script runs in Revit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gather: bool,
     /// Run in order on each file. The first failure stops the remaining scripts for that file.
     pub scripts: Vec<PathBuf>,
     /// Folders added to the search path of every script, for shared libraries.
@@ -109,6 +112,8 @@ pub enum FileSource {
     },
     /// A script of the library which calls `rbp.set_files`.
     Script(PathBuf),
+    /// The list gathered by an earlier step, named by its task.
+    Gathered(String),
 }
 
 fn default_provider_timeout() -> u64 {
@@ -223,13 +228,13 @@ impl Task {
             FileSource::List(files) => files.iter_mut().for_each(resolve),
             FileSource::Folder { path, .. } => resolve(path),
             FileSource::Script(path) => resolve(path),
-            FileSource::Command { .. } => {}
+            FileSource::Command { .. } | FileSource::Gathered(_) => {}
         }
     }
 
     pub fn validate(&self) -> Result<()> {
         ensure!(!self.name.trim().is_empty(), "name is empty");
-        ensure!(!self.scripts.is_empty(), "no scripts given");
+        ensure!(!self.scripts.is_empty() || self.gather, "no scripts given");
         ensure!(self.instances > 0, "instances must be above 0");
         for folder in &self.python_path {
             ensure!(

@@ -687,3 +687,67 @@ async fn a_flow_is_saved_checked_and_run() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn a_gathering_step_hands_its_files_to_later_steps() {
+    let folder = setup();
+    let at = |p: &str| folder.path().join(p);
+    // lists the folder named by the step, or nothing
+    write(
+        &at("library/export/gather.sh.py"),
+        "c=\"$RBP_CONTEXT\"\nout=$(grep '^files_out=' \"$c\" | cut -d= -f2-)\n\
+         from=$(grep '^value.gather_folder=' \"$c\" | cut -d= -f2-)\n\
+         : > \"$out\"\n[ -n \"$from\" ] && echo \"$from/ok.rvt\" > \"$out\"\ntrue\n",
+    );
+    write(
+        &at("library/_tasks/gather.json"),
+        &json!({"provides_files": "gathered", "scripts": ["export/gather.sh.py"],
+                "settings": [{"name": "gather_folder", "label": "Folder"}]})
+        .to_string(),
+    );
+    // no project has a file set of this name
+    write(
+        &at("library/_tasks/process.json"),
+        &json!({"uses_files": "gathered", "scripts": ["export/export.py"]}).to_string(),
+    );
+    let server = open(folder.path(), false);
+    let app = router(server.clone());
+    tokio::spawn(server.clone().work());
+
+    let steps = json!([{"task": "gather", "values": {"gather_folder": "chosen"}},
+                       {"task": "process"}]);
+    let check = json!({"project": "house", "steps": steps});
+    let (_, result) = post(&app, "/api/flow-check", check).await;
+    assert_eq!(result[1]["problems"], json!([]), "{result}");
+    assert_eq!(result[1]["files"], "gathered by gather when the flow runs");
+    let backwards = json!({"project": "house",
+                           "steps": [{"task": "process"}, {"task": "gather"}]});
+    let (_, result) = post(&app, "/api/flow-check", backwards).await;
+    assert_eq!(
+        result[0]["problems"][0], "put gather before this step",
+        "{result}"
+    );
+
+    put(&app, "/api/flows/collect", json!({ "steps": steps })).await;
+    let url = "/api/projects/house/flows/collect/run";
+    let (status, created) = post(&app, url, json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let gathered = finished(&app, created["ids"][0].as_str().unwrap()).await;
+    assert_eq!(gathered["state"], "succeeded", "{gathered}");
+    assert_eq!(names(&gathered), ["ok.rvt"]);
+    let processed = finished(&app, created["ids"][1].as_str().unwrap()).await;
+    assert_eq!(processed["state"], "succeeded", "{processed}");
+    assert_eq!(names(&processed), ["ok.rvt"]);
+
+    // Finding nothing is not a failure: there is just nothing to do afterwards.
+    put(
+        &app,
+        "/api/flows/nothing",
+        json!({"steps": [{"task": "gather"}, {"task": "process"}]}),
+    )
+    .await;
+    let url = "/api/projects/house/flows/nothing/run";
+    let (_, created) = post(&app, url, json!({})).await;
+    let processed = finished(&app, created["ids"][1].as_str().unwrap()).await;
+    assert_eq!(processed["state"], "nothing_to_do", "{processed}");
+}

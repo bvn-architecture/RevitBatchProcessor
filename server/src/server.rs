@@ -381,7 +381,7 @@ impl Server {
             FileSource::Command { .. } if !self.settings.allow_commands => {
                 return Err("files.command is off; start the server with --allow-commands".into())
             }
-            FileSource::Command { .. } | FileSource::Script(_) => None,
+            FileSource::Command { .. } | FileSource::Script(_) | FileSource::Gathered(_) => None,
         };
         match relative {
             Some(path) => Err(format!("paths must be absolute: {}", path.display())),
@@ -477,6 +477,7 @@ impl Server {
                     FileSource::Folder { path, .. } => format!("files in {}", path.display()),
                     FileSource::Script(script) => format!("chosen by {}", file_name(script)),
                     FileSource::Command { program, .. } => format!("listed by {program}"),
+                    FileSource::Gathered(from) => format!("gathered by {from}"),
                 }),
                 scripts: task
                     .scripts

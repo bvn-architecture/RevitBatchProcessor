@@ -74,6 +74,7 @@ one central file opened detached with worksets closed.
 | Reuse a Revit session for several files | Not started | |
 | Preview a run's files | Not started | |
 | Flow builder: put tasks together on the page, check, save and run | In progress | Automated tests; not yet used with Revit |
+| Gather block: list files for later steps of a flow | In progress | Automated tests; not yet run with Revit |
 | Create and edit projects in the page | Not started | |
 | Make a new block from a script | Not started | |
 

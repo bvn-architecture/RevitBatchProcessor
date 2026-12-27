@@ -40,6 +40,17 @@ pub struct Project {
     pub chains: Vec<String>,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Setting {
+    /// Read by the scripts with `rbp.value`.
+    pub name: String,
+    pub label: String,
+    /// What the scripts use if it is not set, to show on the page.
+    #[serde(default)]
+    pub default: String,
+}
+
 /// A chain put together on the web page, whose steps can change some of a task's settings.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +70,9 @@ pub struct Step {
     pub per_file_s: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worksets: Option<Worksets>,
+    /// Over the project's values.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub values: BTreeMap<String, String>,
 }
 
 impl Flow {
@@ -111,7 +125,15 @@ pub enum FileSet {
 #[serde(deny_unknown_fields)]
 pub struct Template {
     /// Which of the project's file sets it works on.
+    #[serde(default)]
     pub uses_files: String,
+    /// Makes it a gathering task: its one script lists files outside Revit, and later
+    /// steps which use this file set take that list.
+    #[serde(default)]
+    pub provides_files: Option<String>,
+    /// Values its scripts read which a flow's step can set.
+    #[serde(default)]
+    pub settings: Vec<Setting>,
     #[serde(default)]
     pub needs_values: Vec<String>,
     /// What the web page calls it.
@@ -205,12 +227,35 @@ impl Catalogue {
         Ok(flow)
     }
 
+    /// The earlier step of a flow which gathers the files `flow.steps[index]` uses.
+    pub fn gatherer<'a>(&self, flow: &'a Flow, index: usize, skip: &[String]) -> Option<&'a str> {
+        let uses = self.template(&flow.steps.get(index)?.task).ok()?.uses_files;
+        flow.steps[..index]
+            .iter()
+            .rev()
+            .filter(|step| !skip.contains(&step.task))
+            .find(|step| {
+                self.template(&step.task)
+                    .is_ok_and(|t| t.provides_files.as_deref() == Some(&uses))
+            })
+            .map(|step| step.task.as_str())
+    }
+
     /// One step of a flow on a project. A flow is not listed by a project: any can use it.
-    pub fn compose_step(&self, project_name: &str, step: &Step) -> Result<Task> {
+    pub fn compose_step(
+        &self,
+        project_name: &str,
+        flow: &Flow,
+        index: usize,
+        skip: &[String],
+    ) -> Result<Task> {
         let project = self
             .project(project_name)
             .with_context(|| format!("project {project_name}"))?;
-        let mut task = self.compose_task(project_name, &project, &step.task)?;
+        let step = flow.steps.get(index).context("no such step")?;
+        let gathered = self.gatherer(flow, index, skip);
+        let mut task =
+            self.compose_task(project_name, &project, &step.task, &step.values, gathered)?;
         task.instances = step.instances.unwrap_or(task.instances);
         task.instance_stagger_s = step.instance_stagger_s.or(task.instance_stagger_s);
         task.timeouts.per_file_s = step.per_file_s.unwrap_or(task.timeouts.per_file_s);
@@ -229,9 +274,10 @@ impl Catalogue {
         let steps: Vec<Task> = flow
             .steps
             .iter()
-            .filter(|step| !skip.contains(&step.task))
-            .map(|step| {
-                self.compose_step(project_name, step)
+            .enumerate()
+            .filter(|(_, step)| !skip.contains(&step.task))
+            .map(|(index, step)| {
+                self.compose_step(project_name, flow, index, skip)
                     .with_context(|| format!("step {}", step.task))
             })
             .collect::<Result<_>>()?;
@@ -262,6 +308,7 @@ impl Catalogue {
         let task = Task {
             name: format!("{project_name}: live session on {}", file.display()),
             files: FileSource::List(vec![path]),
+            gather: false,
             scripts: vec![loop_script],
             python_path: self.libraries.get(&version).cloned().unwrap_or_default(),
             after: Vec::new(),
@@ -315,17 +362,7 @@ impl Catalogue {
                 "the chain has no task {name} to skip"
             );
         }
-        let steps: Vec<Task> = chain
-            .tasks
-            .iter()
-            .filter(|task| !skip.contains(task))
-            .map(|task| {
-                self.compose_task(project_name, &project, task)
-                    .with_context(|| format!("step {task}"))
-            })
-            .collect::<Result<_>>()?;
-        ensure!(!steps.is_empty(), "every step is switched off");
-        Ok(steps)
+        self.compose_flow(project_name, &chain.into(), skip)
     }
 
     /// The script for a Revit version: `folder/2027/name.py` if there is one, otherwise
@@ -355,20 +392,29 @@ impl Catalogue {
             project.tasks.iter().any(|t| t == task_name),
             "the project does not list the task {task_name}"
         );
-        self.compose_task(project_name, &project, task_name)
+        self.compose_task(project_name, &project, task_name, &Default::default(), None)
     }
 
-    fn compose_task(&self, project_name: &str, project: &Project, task_name: &str) -> Result<Task> {
+    fn compose_task(
+        &self,
+        project_name: &str,
+        project: &Project,
+        task_name: &str,
+        set: &BTreeMap<String, String>,
+        gathered: Option<&str>,
+    ) -> Result<Task> {
         let template = self
             .template(task_name)
             .with_context(|| format!("task {task_name}"))?;
+        let mut values = project.values.clone();
+        values.extend(set.clone());
         for value in &template.needs_values {
             ensure!(
-                project.values.contains_key(value),
+                values.contains_key(value),
                 "the project has no value `{value}`"
             );
         }
-        for (name, value) in &project.values {
+        for (name, value) in &values {
             ensure!(
                 !name.contains(['=', '\n', '\r']) && !value.contains(['\n', '\r']),
                 "value `{name}` must be a single line"
@@ -382,21 +428,31 @@ impl Catalogue {
 
         let version = project.revit_version;
         let in_root = |p: &PathBuf| project.root.join(p);
-        let set = project
-            .files
-            .get(&template.uses_files)
-            .with_context(|| format!("the project has no file set `{}`", template.uses_files))?;
-        let files = match set {
-            FileSet::List(files) => FileSource::List(files.iter().map(in_root).collect()),
-            FileSet::Folder { path, recursive } => {
-                let path = in_root(path);
-                ensure!(path.is_dir(), "folder not found: {}", path.display());
-                FileSource::Folder {
-                    path,
-                    recursive: *recursive,
+        let gather = template.provides_files.is_some();
+        let files = if gather {
+            ensure!(
+                template.scripts.len() == 1 && template.after.is_empty(),
+                "a gathering task has one script and no `after`"
+            );
+            FileSource::Script(self.script(&template.scripts[0], version)?)
+        } else if let Some(from) = gathered {
+            FileSource::Gathered(from.to_string())
+        } else {
+            let set = project.files.get(&template.uses_files).with_context(|| {
+                format!("the project has no file set `{}`", template.uses_files)
+            })?;
+            match set {
+                FileSet::List(files) => FileSource::List(files.iter().map(in_root).collect()),
+                FileSet::Folder { path, recursive } => {
+                    let path = in_root(path);
+                    ensure!(path.is_dir(), "folder not found: {}", path.display());
+                    FileSource::Folder {
+                        path,
+                        recursive: *recursive,
+                    }
                 }
+                FileSet::Script(script) => FileSource::Script(self.script(script, version)?),
             }
-            FileSet::Script(script) => FileSource::Script(self.script(script, version)?),
         };
         let scripts = |list: &[PathBuf]| -> Result<Vec<PathBuf>> {
             list.iter().map(|s| self.script(s, version)).collect()
@@ -405,7 +461,12 @@ impl Catalogue {
         let task = Task {
             name: format!("{project_name}: {task_name}"),
             files,
-            scripts: scripts(&template.scripts)?,
+            gather,
+            scripts: if gather {
+                Vec::new()
+            } else {
+                scripts(&template.scripts)?
+            },
             python_path: self.libraries.get(&version).cloned().unwrap_or_default(),
             after: scripts(&template.after)?,
             open: template.open,
@@ -421,7 +482,7 @@ impl Catalogue {
                 root: project.root.clone(),
                 output: in_root(&output).join(task_name),
                 library: self.library.clone(),
-                values: project.values.clone(),
+                values,
                 chain: None,
                 outputs: Default::default(),
             }),

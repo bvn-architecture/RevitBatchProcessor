@@ -195,7 +195,8 @@ pub async fn run_observed(
         _ = sleep_until(deadline) => return finish(report, RunState::TimedOut, &run_folder, on_change),
     };
     match resolved {
-        Ok(files) if files.is_empty() => {
+        // A gather which finds nothing still hands on its empty list.
+        Ok(files) if files.is_empty() && !task.gather => {
             report.message = Some("no files to process".into());
             return finish(report, RunState::NothingToDo, &run_folder, on_change);
         }
@@ -206,6 +207,26 @@ pub async fn run_observed(
         }
     }
     publish(&report, &run_folder, on_change);
+
+    if task.gather {
+        let written = report.output_folder.as_ref().map(|folder| {
+            let paths = report.files.iter().map(|f| f.path.display().to_string());
+            let text: String = paths.map(|p| p + "\n").collect();
+            std::fs::write(folder.join(context::GATHERED_FILE), text)
+        });
+        for file in &mut report.files {
+            file.state = FileState::Succeeded;
+        }
+        report.message = Some(format!("gathered {} files", report.files.len()));
+        let state = match written {
+            Some(Ok(())) => RunState::Succeeded,
+            _ => {
+                report.message = Some("the list of files could not be written".into());
+                RunState::Error
+            }
+        };
+        return finish(report, state, &run_folder, on_change);
+    }
 
     let count = report.files.len();
     let instances = (task.instances.min(config.max_instances).max(1) as usize).min(count);
@@ -431,6 +452,13 @@ async fn find_files(
     deadline: Option<Instant>,
     cancel: &CancellationToken,
 ) -> Result<Vec<PathBuf>> {
+    if let FileSource::Gathered(from) = &task.files {
+        let folder = task.context.as_ref().and_then(|c| c.outputs.get(from));
+        let folder = folder.with_context(|| format!("there is no list from {from}"))?;
+        let list = std::fs::read_to_string(folder.join(context::GATHERED_FILE))
+            .with_context(|| format!("there is no list from {from}"))?;
+        return Ok(list.lines().map(PathBuf::from).collect());
+    }
     let FileSource::Script(script) = &task.files else {
         return provider::resolve(&task.files, run_folder).await;
     };

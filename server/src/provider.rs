@@ -26,6 +26,7 @@ pub async fn resolve(source: &FileSource, working_folder: &Path) -> Result<Vec<P
         } => from_command(program, args, *timeout_s, working_folder).await?,
         // the runner runs these, as it has the Python to do it with
         FileSource::Script(_) => bail!("a file list script cannot be run here"),
+        FileSource::Gathered(_) => bail!("a gathered list cannot be read here"),
     };
     Ok(files)
 }

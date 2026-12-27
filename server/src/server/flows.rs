@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::Server;
-use crate::project::{Flow, Step};
+use crate::project::{Flow, Setting, Step};
 use crate::provider;
 use crate::task::{FileSource, Task, Worksets};
 
@@ -39,6 +39,8 @@ struct Block {
     uses_files: Option<String>,
     needs_values: Vec<String>,
     needs_output_of: Vec<String>,
+    provides_files: Option<String>,
+    settings: Vec<Setting>,
     instances: u32,
     instance_stagger_s: Option<u64>,
     per_file_s: u64,
@@ -107,6 +109,8 @@ impl Server {
                 needs_output_of: t
                     .as_ref()
                     .map_or_else(Vec::new, |t| t.needs_output_of.clone()),
+                provides_files: t.as_ref().and_then(|t| t.provides_files.clone()),
+                settings: t.as_ref().map_or_else(Vec::new, |t| t.settings.clone()),
                 instances: t.as_ref().map_or(1, |t| t.instances),
                 instance_stagger_s: t.as_ref().and_then(|t| t.instance_stagger_s),
                 per_file_s: t.as_ref().map_or(0, |t| t.timeouts.per_file_s),
@@ -193,9 +197,20 @@ impl Server {
                 files: None,
                 preview: Vec::new(),
             };
-            let task = match catalogue.compose_step(project, step) {
+            let task = match catalogue.compose_step(project, flow, index, &[]) {
                 Ok(task) => task,
                 Err(error) => {
+                    // a gathering step placed too late explains a missing file set
+                    let uses = catalogue.template(&step.task).map(|t| t.uses_files);
+                    let late = order[index + 1..].iter().find(|later| {
+                        catalogue.template(later).is_ok_and(|t| {
+                            t.provides_files.is_some()
+                                && t.provides_files.as_ref() == uses.as_ref().ok()
+                        })
+                    });
+                    if let Some(late) = late {
+                        check.problems.push(format!("put {late} before this step"));
+                    }
                     check.problems.push(format!("{error:#}"));
                     checks.push(check);
                     continue;
@@ -233,6 +248,10 @@ impl Server {
     }
 
     async fn preview(&self, task: &Task, check: &mut StepCheck) {
+        if let FileSource::Gathered(from) = &task.files {
+            check.files = Some(format!("gathered by {from} when the flow runs"));
+            return;
+        }
         if let FileSource::Script(script) = &task.files {
             let name = script.file_name().unwrap_or_default().to_string_lossy();
             check.files = Some(format!("chosen by {name} when the step runs"));

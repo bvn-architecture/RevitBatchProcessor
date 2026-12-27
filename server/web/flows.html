@@ -25,7 +25,7 @@
   .step.off { opacity: .55; }
   .drop { border: 1px dashed var(--line); border-radius: 8px; padding: 1.5rem; text-align: center; }
   .settings label { display: inline-block; margin: .25rem .9rem .25rem 0; }
-  .settings input { width: 6rem; }
+  .settings input[type=number] { width: 6rem; }
   summary { cursor: pointer; }
 </style>
 </head>
@@ -76,7 +76,7 @@ const open = new Set();  // the steps whose settings are shown
 
 const block = name => blocks.find(b => b.name === name);
 const title = name => block(name)?.title || name;
-const SETTINGS = ["instances", "instance_stagger_s", "per_file_s", "worksets"];
+const SETTINGS = ["instances", "instance_stagger_s", "per_file_s", "worksets", "values"];
 const saved = step => Object.fromEntries(
   ["task", ...SETTINGS].filter(k => step[k] !== undefined && step[k] !== null).map(k => [k, step[k]]));
 const current = () => ({ steps: steps.map(saved) });
@@ -155,10 +155,19 @@ function drawBlocks() {
                                         onclick: () => insert(b.name, steps.length) }, "+")),
       b.description ? el("div", { className: "soft" }, b.description) : null,
       b.error ? el("div", { className: "bad path" }, b.error)
-              : el("div", { className: "soft" }, `files: ${b.uses_files}`));
+              : el("div", { className: "soft" }, filesText(b)));
     item.ondragstart = e => e.dataTransfer.setData("text/plain", "block:" + b.name);
     return item;
   }));
+}
+
+const filesText = b => b.provides_files ? `gathers: ${b.provides_files}` : `files: ${b.uses_files}`;
+// The earlier step which gathers the files this one uses, or -1.
+function gatherer(b, index) {
+  for (let i = index - 1; i >= 0; i--) {
+    if (!steps[i].off && block(steps[i].task)?.provides_files === b.uses_files) return i;
+  }
+  return -1;
 }
 
 function insert(task, at) {
@@ -215,6 +224,20 @@ function settings(step, b) {
   return details;
 }
 
+// A value the task's scripts read, set for this step alone.
+function value(step, declared) {
+  const input = el("input", { type: "text", value: step.values?.[declared.name] ?? "",
+                              placeholder: declared.default });
+  input.onchange = () => {
+    const values = { ...step.values };
+    if (input.value.trim() === "") delete values[declared.name];
+    else values[declared.name] = input.value.trim();
+    if (Object.keys(values).length) step.values = values; else delete step.values;
+    edited();
+  };
+  return el("label", {}, declared.label + " ", input);
+}
+
 // What a step reads from others, and whether they come before it.
 function reads(b, index) {
   return (b?.needs_output_of || []).map(other => {
@@ -242,12 +265,14 @@ function stepCard(step, index) {
                          onclick: () => move(index, index + 1) }, "▼"),
           el("button", { title: "Remove",
                          onclick: () => { steps.splice(index, 1); edited(); } }, "✕"))),
-    b ? el("div", { className: "soft" }, `files: ${b.uses_files}` +
+    b ? el("div", { className: "soft" }, (b.provides_files || gatherer(b, index) < 0 ? filesText(b)
+             : `files: the ${b.uses_files} gathered by step ${gatherer(b, index) + 1}`) +
            (b.needs_values.length ? ` · values: ${b.needs_values.join(", ")}` : ""))
       : el("div", { className: "bad" }, "There is no such task."),
+    b?.settings.length ? el("div", { className: "settings" }, ...b.settings.map(s => value(step, s))) : null,
     ...reads(b, index),
     el("label", { className: "soft" }, run, " run this step"),
-    b && !b.error ? settings(step, b) : null,
+    b && !b.error && !b.provides_files ? settings(step, b) : null,
     check?.files ? el("details", {}, el("summary", { className: "soft" }, check.files),
         ...check.preview.map(file => el("div", { className: "soft path" }, file))) : null,
     ...(check?.problems || []).map(problem => el("div", { className: "bad path" }, problem)));

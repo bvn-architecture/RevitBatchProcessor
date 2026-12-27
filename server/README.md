@@ -110,6 +110,19 @@ in the library. The library's chains are shown too; change one and save it under
 A task can tell the builder about itself: `title`, `description`, and `needs_output_of`, the
 tasks whose output its scripts read with `rbp.output_of`.
 
+**Gathering files.** A task with `"provides_files": "families"` has one script which lists files
+with `rbp.set_files`, outside Revit. In a flow or chain, later steps with
+`"uses_files": "families"` take that list instead of the project's file set. It declares the
+values a step can set, e.g. a folder:
+
+```json
+{
+  "provides_files": "families",
+  "scripts": ["gather_files/gather_files.py"],
+  "settings": [{ "name": "gather_folder", "label": "Folder", "default": "the project's root" }]
+}
+```
+
 ## Several Revit instances
 
 A task with `"instances": 4` has that many Revit instances take files from one queue, up to the
