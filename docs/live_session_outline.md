@@ -23,17 +23,37 @@ so nobody has to look at the model in Revit.
 | Changes a test makes | Rolled back after each run, so every run starts from the same model. Can be switched off to build on the last run |
 | What cannot be rolled back | Saving, synchronising, exporting and other files the script writes |
 | Edited scripts and libraries | The script is read afresh each time, and modules from its folder and the shared libraries are reloaded |
-| Which scripts | Run in place, not from a copy, from the script library and any folders the server settings name |
+| Which scripts | Those sent for the project, and those in the script library. Run in place, not from a copy |
 | `rbp` | Works as in a run; each request gets its own output folder |
 | A script which never ends | A time limit per request. Revit has to be closed to stop it, and the session reopens the model |
 | Revit crashes | The session ends with the reason; starting again is one click |
 | The queue | A session uses the server while it is open, so other runs wait. Idle limit: 30 minutes |
 | Who | Starting and running need the access token, as they run code |
 
+## Sending scripts
+
+Scripts are sent to the server over the API and belong to a project.
+
+| Request | Does |
+|---|---|
+| `PUT /api/projects/{project}/scripts/{path}.py` | Add or replace a script; the body is the script |
+| `GET /api/projects/{project}/scripts` | List the project's scripts |
+| `GET /api/projects/{project}/scripts/{path}.py` | Read one back |
+| `DELETE /api/projects/{project}/scripts/{path}.py` | Remove one |
+| `POST /api/session/run` | Run one in the open session: `{"script": "checks/walls.py"}` |
+
+- They are kept in the server's data folder, under the project's name: not in the script library
+  and not in git.
+- The path can include folders, so a script can be sent with the modules it imports.
+- Only `.py` files, and only inside the project's folder.
+- **All of these need the access token**, reading included: sending a script means running code
+  on the Revit machine. There is no encryption, so use it on a trusted network only.
+
 ## Where it is used
 
 - **Web page:** start a session, pick a script, Run, read the output, End.
-- **`vm.py`:** `session start <project> <file>`, `session run <script>`, `session end`.
+- **`vm.py`:** `session start <project> <file>`, `session run <script>`, which sends the file
+  and runs it, and `session end`.
 
 ## Not included
 
@@ -45,4 +65,4 @@ so nobody has to look at the model in Revit.
 
 | Question | Suggestion |
 |---|---|
-| Where are the scripts edited? | If on the machine running Revit, or pulled there with git, the server only needs their path. If on another computer, `vm.py session run` can send the file over each time |
+| Can a normal task run use a sent script? | Not at first. A script which proves itself moves into the library, where git records it |
