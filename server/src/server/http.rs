@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::extract::{ConnectInfo, Path as UrlPath, Request, State};
+use axum::extract::{ConnectInfo, Path as UrlPath, Query, Request, State};
 use axum::http::{header, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
@@ -11,6 +11,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
+use super::views::Range;
 use super::{console, flows, session, Server};
 use crate::host;
 use crate::network;
@@ -100,8 +101,8 @@ async fn app_css() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], APP_CSS)
 }
 
-async fn status(State(server): State<Arc<Server>>) -> Response {
-    Json(server.status()).into_response()
+async fn status(State(server): State<Arc<Server>>, Query(range): Query<Range>) -> Response {
+    Json(server.status(&range)).into_response()
 }
 
 /// What a remote client cannot otherwise see of this machine.

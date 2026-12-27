@@ -37,6 +37,7 @@ export interface Status {
   current?: Run | null;
   queued: Run[];
   recent: Run[];
+  not_shown: number;
 }
 
 export interface Task {

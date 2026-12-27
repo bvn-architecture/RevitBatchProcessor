@@ -88,6 +88,7 @@ one central file opened detached with worksets closed.
 | Progress bar from script output (`label: 3 of 12`) | Done | Seen with Revit |
 | Console output on request | Done | Finished runs seen in a real browser |
 | Queue, recent runs and cancel buttons | In progress | Page seen in a browser; cancel not tried from it |
+| Recent runs filtered by day (on, after, before) | Done | |
 | Front end in React and TypeScript | Done | Source in `server/src-js/`; rules in `task_server_coding_conventions.md` |
 
 ## Revit, testing and delivery

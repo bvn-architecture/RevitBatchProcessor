@@ -220,7 +220,7 @@ Send `Authorization: Bearer <token>`.
 | Request | Result |
 |---|---|
 | `POST /api/tasks` | Queue a task (the format below, with absolute paths) |
-| `GET /api/status` | Running, queued and recent runs |
+| `GET /api/status?since=&until=` | Running, queued and the 20 newest finished runs. With `since` or `until` (milliseconds since 1970, `until` excluded): up to 100 queued in that time, and `not_shown` for the older ones |
 | `GET /api/runs/{id}` | One run |
 | `GET /api/host` | How many Revit processes are running (Windows) |
 | `POST /api/runs/{id}/cancel` | Cancel it |

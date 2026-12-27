@@ -3,6 +3,7 @@
 .status-page .card { padding: 1rem; }
 .status-page .row { flex-wrap: wrap; }
 .status-page .block { display: block; }
+.status-page .filter { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .status-page ul { list-style: none; padding: 0; margin: .5rem 0 0; }
 .status-page li { border-top: 1px solid var(--line); padding: .35rem 0; }
 .status-page progress { width: 100%; height: .8rem; accent-color: var(--busy); }

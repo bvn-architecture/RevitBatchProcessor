@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { PageTitle } from "../ui/PageTitle";
 import { act as actor } from "./actions";
 import { Console, type Watched } from "./Console";
+import { statusUrl, type When } from "./filter";
 import { ProjectRow } from "./Projects";
 import { CancelButton, Current, RecentRun, type ShowConsole } from "./Runs";
 import { Session } from "./Session";
@@ -10,7 +11,9 @@ import "./style.css";
 import { useStatus } from "./useStatus";
 
 export function StatusPage() {
-  const { status, projects, problem, refresh } = useStatus();
+  const [when, setWhen] = useState<When>("on");
+  const [day, setDay] = useState("");
+  const { status, projects, problem, refresh } = useStatus(statusUrl(when, day));
   const act = useMemo(() => actor(() => void refresh()), [refresh]);
   // `key` starts the console over when it is asked for again
   const [console_, setConsole] = useState<{ key: number; watched: Watched } | null>(null);
@@ -54,10 +57,23 @@ export function StatusPage() {
           : <li className="soft">The queue is empty.</li>)}
       </ul>
       <h2>Recent</h2>
+      <div className="filter">
+        <label>
+          Run{" "}
+          <select value={when} onChange={(e) => setWhen(e.target.value as When)}>
+            <option value="on">on</option>
+            <option value="after">after</option>
+            <option value="before">before</option>
+          </select>
+        </label>
+        <input type="date" aria-label="Day" value={day} onChange={(e) => setDay(e.target.value)} />
+        {day && <button onClick={() => setDay("")}>Show latest</button>}
+      </div>
       <ul>
         {status && (status.recent.length
           ? status.recent.map((r) => <RecentRun key={r.id} run={r} act={act} show={show} />)
-          : <li className="soft">No runs yet.</li>)}
+          : <li className="soft">{day ? "No finished runs for that day." : "No runs yet."}</li>)}
+        {status && status.not_shown > 0 && <li className="soft">{status.not_shown} older runs are not shown.</li>}
       </ul>
     </div>
   );

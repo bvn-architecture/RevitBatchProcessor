@@ -230,3 +230,34 @@ async fn the_pages_may_load_every_file_they_ask_for() {
         }
     }
 }
+
+#[tokio::test]
+async fn recent_runs_can_be_asked_for_by_time() {
+    let folder = setup();
+    let app = router(open(folder.path()));
+    // Cancelled while queued, so that it is finished without a worker.
+    let task = task(folder.path(), "ok", "scripts/audit.py");
+    let (_, created) = call(&app, "POST", "/api/tasks", Some(&task)).await;
+    let id = created["id"].as_str().unwrap();
+    call(&app, "POST", &format!("/api/runs/{id}/cancel"), None).await;
+    let at: u64 = id.parse().unwrap();
+
+    for (range, expected) in [
+        (format!("since={at}"), 1),
+        (format!("since={}", at + 1), 0),
+        (format!("until={at}"), 0),
+        (format!("since={at}&until={}", at + 1), 1),
+    ] {
+        let url = format!("/api/status?{range}");
+        let (status, answer) = call(&app, "GET", &url, None).await;
+        assert_eq!(status, StatusCode::OK, "{range}");
+        assert_eq!(
+            answer["recent"].as_array().unwrap().len(),
+            expected,
+            "{range}"
+        );
+        assert_eq!(answer["not_shown"], 0);
+    }
+    let (status, _) = call(&app, "GET", "/api/status?since=today", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
