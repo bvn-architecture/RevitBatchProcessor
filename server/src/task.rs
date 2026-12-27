@@ -31,6 +31,10 @@ pub struct Task {
     pub timeouts: Timeouts,
     #[serde(default)]
     pub on_failure: OnFailure,
+    /// Revit instances which may work on the files at the same time. The server has its own
+    /// upper limit.
+    #[serde(default = "one")]
+    pub instances: u32,
     /// Set for a project's task. Never accepted from a client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<RunContext>,
@@ -46,6 +50,26 @@ pub struct RunContext {
     pub output: PathBuf,
     pub library: PathBuf,
     pub values: std::collections::BTreeMap<String, String>,
+    /// Set if this run is a step of a chain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<ChainStep>,
+    /// The output folders of other tasks on this project, filled in as the run starts.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub outputs: std::collections::BTreeMap<String, PathBuf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct ChainStep {
+    /// The id of the chain's first run, shared by all its steps.
+    pub id: String,
+    pub name: String,
+    /// Counts from 1.
+    pub step: u32,
+    pub of: u32,
+}
+
+pub(crate) fn one() -> u32 {
+    1
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -188,6 +212,7 @@ impl Task {
     pub fn validate(&self) -> Result<()> {
         ensure!(!self.name.trim().is_empty(), "name is empty");
         ensure!(!self.scripts.is_empty(), "no scripts given");
+        ensure!(self.instances > 0, "instances must be above 0");
         for folder in &self.python_path {
             ensure!(
                 folder.is_dir(),

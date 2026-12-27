@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::task::ChainStep;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunState {
@@ -22,6 +24,10 @@ pub enum RunState {
     Error,
     /// The server stopped during the run. It is not restarted automatically.
     Interrupted,
+    /// The file set turned out to be empty.
+    NothingToDo,
+    /// A step of a chain whose earlier step did not succeed.
+    Skipped,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -106,6 +112,8 @@ pub struct Report {
     pub output_folder: Option<PathBuf>,
     #[serde(default)]
     pub library_commit: Option<String>,
+    #[serde(default)]
+    pub chain: Option<ChainStep>,
 }
 
 impl Report {

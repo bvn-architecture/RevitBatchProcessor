@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
 use rbp_server::project::Catalogue;
@@ -36,6 +37,12 @@ struct Config {
     projects: Option<PathBuf>,
     /// Defaults to `_tasks` in the library.
     tasks: Option<PathBuf>,
+    /// Defaults to `_chains` in the library.
+    chains: Option<PathBuf>,
+    /// The most Revit instances a run may use at once. 1 if absent.
+    max_instances: Option<u32>,
+    /// Seconds between starting one instance and the next. 30 if absent.
+    instance_stagger_s: Option<u64>,
     libraries: BTreeMap<u16, Vec<PathBuf>>,
 }
 
@@ -44,6 +51,9 @@ impl Default for Config {
         Self {
             batchrvt: PathBuf::new(),
             python: None,
+            chains: None,
+            max_instances: None,
+            instance_stagger_s: None,
             viewer: false,
             listen: SocketAddr::from(([127, 0, 0, 1], 8740)),
             data: "rbp-data".into(),
@@ -85,6 +95,7 @@ impl Config {
             &mut config.library,
             &mut config.projects,
             &mut config.tasks,
+            &mut config.chains,
         ]
         .into_iter()
         .flatten()
@@ -121,6 +132,7 @@ async fn main() -> Result<()> {
     let catalogue = match (config.library, config.projects) {
         (Some(library), Some(projects)) => Some(Catalogue {
             tasks: config.tasks.unwrap_or_else(|| library.join("_tasks")),
+            chains: config.chains.unwrap_or_else(|| library.join("_chains")),
             library,
             projects,
             libraries: config.libraries,
@@ -134,6 +146,8 @@ async fn main() -> Result<()> {
         wrapper_script: std::path::absolute(config.wrapper)?,
         revit_arguments: config.viewer.then(|| "/viewer".to_string()),
         python: config.python,
+        max_instances: config.max_instances.unwrap_or(1),
+        instance_stagger: Duration::from_secs(config.instance_stagger_s.unwrap_or(30)),
     };
     ensure!(
         runner.batchrvt.is_file(),

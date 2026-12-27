@@ -79,7 +79,30 @@ and the shared libraries. Scripts get the run's details with `import rbp`:
 
 ```python
 rbp.output_folder, rbp.project_root, rbp.value("name", default), rbp.set_files(paths)
+rbp.output_of("task")
 ```
+
+## Chains
+
+A chain is a file in the library's `_chains` folder: `{ "tasks": ["family-report",
+"save-missing-families"] }`. A project offers it by listing it under `"chains"`, and needs the
+file sets and values of every step.
+
+Each step is queued as its own run, and nothing else comes between them. A step which does not
+succeed stops the chain: the later ones are `skipped`. A step whose file list script chooses no
+files is `nothing_to_do`, and the chain carries on. Steps can be switched off when starting.
+
+`rbp.output_of("family-report")` is the output folder of that task's step in the chain, or, if
+it was switched off or the run is not a chain, of its last successful run on the project.
+Repeating a step ("Run again") runs that step alone.
+
+## Several Revit instances
+
+A task with `"instances": 4` has that many Revit instances take files from one queue, up to the
+server's `max_instances` (1 unless set) and started `instance_stagger_s` (30) apart. The scripts
+must be able to write their output side by side. While other instances are running, a file
+whose Revit has closed can take up to a minute longer to finish, as the server cannot tell
+whose leftover processes are whose.
 
 ## Settings file
 
@@ -109,6 +132,7 @@ private and domain networks, and needs administrator rights. Then, on the other 
 python3 vm.py user@host up                      # pull, build, (re)start, open a tunnel
 python3 vm.py user@host projects
 python3 vm.py user@host run <project> <task>
+python3 vm.py user@host chain <project> <chain> [--skip <task>]
 python3 vm.py user@host status
 python3 vm.py user@host down
 ```
@@ -149,6 +173,7 @@ Send `Authorization: Bearer <token>`.
 | `GET /api/runs/{id}/list/console?from=` | Output of a file list script |
 | `GET /api/projects` | Projects and their tasks, with what is wrong with any of them |
 | `POST /api/projects/{project}/tasks/{task}/run` | Queue a project's task |
+| `POST /api/projects/{project}/chains/{chain}/run` | Queue a chain; `{"skip": ["task"]}` leaves steps out |
 | `POST /api/runs/{id}/again` | Repeat a run; `{"failed_only": true}` for its unsuccessful files |
 
 ## Reporting progress from a script

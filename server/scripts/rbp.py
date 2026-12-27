@@ -4,6 +4,7 @@
 
     folder = os.path.join(rbp.output_folder, "IFC")
     prefix = rbp.value("view_prefix")
+    reports = rbp.output_of("family-report")
     rbp.set_files(paths)          # in a file list script
 
 Works inside Revit and in the scripts run outside it. It avoids `json` and `codecs`,
@@ -44,6 +45,15 @@ output_folder = _context["output_folder"]
 def value(name, default=None):
     """A value of the project."""
     return _context.get("value." + name, default)
+
+
+def output_of(task):
+    """The output folder of another task on this project: of the earlier step in a chain,
+    otherwise of the task's last successful run."""
+    folder = _context.get("output_of." + task)
+    if folder is None:
+        raise RuntimeError("there is no output of the task '{}' to use".format(task))
+    return folder
 
 
 def set_files(paths):

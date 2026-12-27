@@ -13,6 +13,8 @@ fn config() -> RunnerConfig {
         wrapper_script: concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/task_wrapper.py").into(),
         revit_arguments: None,
         python: None,
+        max_instances: 4,
+        instance_stagger: std::time::Duration::ZERO,
     }
 }
 
@@ -280,4 +282,35 @@ async fn after_scripts_run_once_the_files_are_done() {
     let report = run(&task, folder.path()).await;
     assert_eq!(report.state, RunState::Error);
     assert!(report.files.is_empty());
+}
+
+#[tokio::test]
+async fn instances_work_at_the_same_time() {
+    let (folder, mut task) = setup(&["meet", "meet", "ok", "error", "ok"]);
+    task.instances = 2;
+    task.timeouts.per_file_s = 10;
+    let report = run(&task, folder.path()).await;
+    use FileState::*;
+    assert_eq!(
+        states(&report),
+        [Succeeded, Succeeded, Succeeded, ScriptError, Succeeded]
+    );
+    assert_eq!(report.state, RunState::Failed);
+}
+
+#[tokio::test]
+async fn one_instance_only_if_the_server_allows_no_more() {
+    let (folder, mut task) = setup(&["meet", "meet"]);
+    task.instances = 2;
+    task.timeouts.per_file_s = 10;
+    let config = RunnerConfig {
+        max_instances: 1,
+        ..config()
+    };
+    let report = run_with(config, &task, folder.path()).await;
+    // the first waits for the second in vain
+    assert_eq!(
+        states(&report),
+        [FileState::ScriptError, FileState::Succeeded]
+    );
 }

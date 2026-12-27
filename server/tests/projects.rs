@@ -57,6 +57,45 @@ fn setup() -> tempfile::TempDir {
         .to_string(),
     );
     write(&at("projects/broken.json"), "{");
+    // gather -> use -> last, where `use` reads what `gather` wrote
+    write(
+        &at("library/export/nothing.py"),
+        ": > \"$(grep '^files_out=' \"$RBP_CONTEXT\" | cut -d= -f2-)\"\n",
+    );
+    for (name, set) in [
+        ("gather", "models_ok"),
+        ("use", "models_ok"),
+        ("last", "models_ok"),
+        ("none", "none"),
+        ("bad", "models"),
+    ] {
+        write(
+            &at(&format!("library/_tasks/{name}.json")),
+            &json!({"uses_files": set, "scripts": ["export/export.py"],
+                    "after": ["export/report.py"]})
+            .to_string(),
+        );
+    }
+    for (name, steps) in [
+        ("all", vec!["gather", "none", "use"]),
+        ("breaks", vec!["gather", "bad", "last"]),
+    ] {
+        write(
+            &at(&format!("library/_chains/{name}.json")),
+            &json!({"tasks": steps}).to_string(),
+        );
+    }
+    write(&at("root/good/g.rvt"), "ok");
+    write(
+        &at("projects/chained.json"),
+        &json!({"revit_version": 2026, "root": at("root"),
+                "files": {"models": {"folder": {"path": "models"}},
+                          "models_ok": {"folder": {"path": "good"}},
+                          "none": {"script": "export/nothing.py"}},
+                "tasks": ["use"],
+                "chains": ["all", "breaks", "missing"]})
+        .to_string(),
+    );
     folder
 }
 
@@ -67,6 +106,8 @@ fn open(folder: &Path, open_view: bool) -> Arc<Server> {
             wrapper_script: concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/task_wrapper.py").into(),
             revit_arguments: None,
             python: Some("/bin/sh".into()),
+            max_instances: 4,
+            instance_stagger: std::time::Duration::ZERO,
         },
         data_folder: folder.join("data"),
         script_roots: Vec::new(),
@@ -75,6 +116,7 @@ fn open(folder: &Path, open_view: bool) -> Arc<Server> {
         catalogue: Some(Catalogue {
             projects: folder.join("projects"),
             tasks: folder.join("library/_tasks"),
+            chains: folder.join("library/_chains"),
             library: folder.join("library"),
             libraries: [(2026, vec![folder.join("shared")])].into(),
         }),
@@ -171,11 +213,15 @@ async fn projects_are_listed_with_their_mistakes() {
     let (_, projects) = Call::new("GET", "/api/projects").send(&app).await;
     assert_eq!(projects[0]["name"], "broken");
     assert!(projects[0]["error"].as_str().unwrap().contains("invalid"));
-    let tasks = &projects[1]["tasks"];
+    let tasks = &projects[2]["tasks"];
     assert_eq!(tasks[0]["error"], Value::Null, "{tasks}");
     assert_eq!(tasks[0]["scripts"], json!(["export.py", "report.py"]));
     assert_eq!(tasks[1]["files"], "chosen by select.py");
     assert!(tasks[2]["error"].as_str().unwrap().contains("missing"));
+    let chains = &projects[1]["chains"];
+    assert_eq!(chains[0]["error"], Value::Null, "{chains}");
+    assert_eq!(chains[0]["tasks"], json!(["gather", "none", "use"]));
+    assert!(chains[2]["error"].as_str().unwrap().contains("missing"));
 }
 
 #[tokio::test]
@@ -227,6 +273,7 @@ async fn a_newer_revit_gets_its_own_script_if_there_is_one() {
     let catalogue = Catalogue {
         projects: folder.path().join("projects"),
         tasks: folder.path().join("library/_tasks"),
+        chains: folder.path().join("library/_chains"),
         library: folder.path().join("library"),
         libraries: Default::default(),
     };
@@ -279,4 +326,79 @@ async fn open_viewing_still_needs_the_token_to_run() {
     let mut rebound = Call::new("GET", "/api/status");
     rebound.host = "evil.example:8741";
     assert_eq!(rebound.send(&app).await.0, StatusCode::FORBIDDEN);
+}
+
+/// Starts a chain and returns its runs once the last has ended.
+async fn start_chain(app: &Router, chain: &str, skip: &[&str]) -> Vec<Value> {
+    let url = format!("/api/projects/chained/chains/{chain}/run");
+    let mut call = Call::new("POST", &url);
+    call.body = Some(json!({ "skip": skip }));
+    let (status, created) = call.send(app).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let mut runs = Vec::new();
+    for id in created["ids"].as_array().unwrap() {
+        runs.push(finished(app, id.as_str().unwrap()).await);
+    }
+    runs
+}
+
+fn context_seen(folder: &Path, run: &Value) -> String {
+    let id = run["id"].as_str().unwrap();
+    std::fs::read_to_string(folder.join("data/runs").join(id).join("work/after.log")).unwrap()
+}
+
+#[tokio::test]
+async fn a_chain_hands_its_output_on() {
+    let folder = setup();
+    let server = open(folder.path(), false);
+    let app = router(server.clone());
+    tokio::spawn(server.clone().work());
+
+    let runs = start_chain(&app, "all", &[]).await;
+    let state = |i: usize| runs[i]["state"].as_str().unwrap();
+    assert_eq!(
+        [state(0), state(1), state(2)],
+        ["succeeded", "nothing_to_do", "succeeded"],
+        "{runs:?}"
+    );
+    assert_eq!(runs[2]["chain"]["step"], 3);
+    assert_eq!(runs[2]["chain"]["id"], runs[0]["id"]);
+    let gathered = runs[0]["output_folder"].as_str().unwrap();
+    let seen = context_seen(folder.path(), &runs[2]);
+    assert!(
+        seen.contains(&format!("output_of.gather={gathered}")),
+        "{seen}"
+    );
+    assert!(!seen.contains("output_of.none="), "{seen}");
+
+    // With the first step switched off, its last successful run stands in.
+    let runs = start_chain(&app, "all", &["gather", "none"]).await;
+    assert_eq!(runs.len(), 1);
+    let seen = context_seen(folder.path(), &runs[0]);
+    assert!(
+        seen.contains(&format!("output_of.gather={gathered}")),
+        "{seen}"
+    );
+}
+
+#[tokio::test]
+async fn a_chain_stops_at_a_failed_step() {
+    let folder = setup();
+    let server = open(folder.path(), false);
+    let app = router(server.clone());
+    tokio::spawn(server.clone().work());
+
+    let runs = start_chain(&app, "breaks", &[]).await;
+    assert_eq!(runs[1]["state"], "failed", "{runs:?}");
+    assert_eq!(runs[2]["state"], "skipped", "{runs:?}");
+    assert_eq!(runs[2]["output_folder"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_chain_step_which_does_not_exist_cannot_be_skipped() {
+    let folder = setup();
+    let app = router(open(folder.path(), false));
+    let mut call = Call::new("POST", "/api/projects/chained/chains/all/run");
+    call.body = Some(json!({"skip": ["gathr"]}));
+    assert_eq!(call.send(&app).await.0, StatusCode::BAD_REQUEST);
 }

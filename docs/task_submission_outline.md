@@ -23,11 +23,10 @@ Describe a project once. Write a task once, for any project. Start a run by pick
 | **Task** | Scripts, after-scripts, open options, time limits, what to do on failure, and which file sets and values it needs. No project paths |
 | **Run** | One task on one project |
 
-A project (one file):
+A project (one file, named after the project):
 
 ```json
 {
-  "name": "House",
   "revit_version": 2026,
   "root": "D:\\Projects\\House",
   "files": {
@@ -39,11 +38,10 @@ A project (one file):
 }
 ```
 
-A task (one file, used by many projects):
+A task (one file, named after the task, used by many projects):
 
 ```json
 {
-  "name": "export-nwc",
   "uses_files": "models",
   "needs_values": ["view_prefix"],
   "scripts": ["export_nwc/export_nwc.py"],

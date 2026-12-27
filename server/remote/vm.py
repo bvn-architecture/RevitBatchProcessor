@@ -6,6 +6,7 @@
     python3 vm.py user@host status
     python3 vm.py user@host projects              list the projects and their tasks
     python3 vm.py user@host run <project> <task>  start one
+    python3 vm.py user@host chain <project> <chain> [--skip <task>]
 
 Needs an SSH key for the Windows machine, and its setup-task.ps1 to have been run.
 `projects` and `run` use the connection which `up` opened.
@@ -67,12 +68,15 @@ def close_tunnel(host):
     subprocess.run(["ssh", "-S", str(SOCKET), "-O", "exit", host], capture_output=True)
 
 
-def api(path, post=False):
+def api(path, post=False, body=None):
     details = json.loads(DETAILS.read_text(encoding="utf-8-sig"))
     request = urllib.request.Request(
         details["url"] + "/api/" + path,
-        data=b"" if post else None,
-        headers={"Authorization": "Bearer " + details["token"]},
+        data=json.dumps(body).encode() if body is not None else b"" if post else None,
+        headers={
+            "Authorization": "Bearer " + details["token"],
+            "Content-Type": "application/json",
+        },
     )
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.load(response)
@@ -150,6 +154,10 @@ def projects():
         for task in project["tasks"]:
             note = task["files"] if task["error"] is None else "ERROR: " + task["error"]
             print("    %-20s %s" % (task["name"], note))
+        for chain in project["chains"]:
+            steps = " > ".join(chain["tasks"])
+            note = steps if chain["error"] is None else "ERROR: " + chain["error"]
+            print("    %-20s %s" % ("chain " + chain["name"], note))
 
 
 def run(project, task):
@@ -160,23 +168,35 @@ def run(project, task):
         raise SystemExit(error.read().decode())
 
 
+def run_chain(project, chain, skip):
+    path = "projects/%s/chains/%s/run" % (urllib.parse.quote(project), urllib.parse.quote(chain))
+    try:
+        ids = api(path, body={"skip": skip})["ids"]
+    except urllib.error.HTTPError as error:
+        raise SystemExit(error.read().decode())
+    print("Queued %d runs: %s" % (len(ids), ", ".join(ids)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("host", help="user@host of the Windows machine")
-    parser.add_argument("command", choices=["up", "down", "status", "projects", "run"])
-    parser.add_argument("names", nargs="*", help="for run: project and task")
+    parser.add_argument("command", choices=["up", "down", "status", "projects", "run", "chain"])
+    parser.add_argument("names", nargs="*", help="for run: project and task; for chain: project and chain")
+    parser.add_argument("--skip", action="append", default=[], help="a chain step to leave out")
     parser.add_argument("--repo", default="Documents\\GitHub\\RevitBatchProcessor",
                         help="the repository, relative to the Windows user's folder")
     parser.add_argument("--no-pull", action="store_true")
     parser.add_argument("--force", action="store_true", help="even if a task is running")
     args = parser.parse_args()
-    if len(args.names) != (2 if args.command == "run" else 0):
-        parser.error("run takes a project and a task; the other commands take neither")
+    if len(args.names) != (2 if args.command in ("run", "chain") else 0):
+        parser.error("run and chain take a project and a name; the other commands take neither")
     # these use the tunnel which `up` opened
     if args.command == "projects":
         return projects()
     if args.command == "run":
         return run(*args.names)
+    if args.command == "chain":
+        return run_chain(*args.names, args.skip)
     remote = Remote(args.host, args.repo)
     if args.command == "status":
         return status(remote)

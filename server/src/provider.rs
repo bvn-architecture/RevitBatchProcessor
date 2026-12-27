@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{bail, Context, Result};
 use process_wrap::tokio::{CommandWrap, KillOnDrop};
 use tokio::io::AsyncReadExt;
 
@@ -27,7 +27,6 @@ pub async fn resolve(source: &FileSource, working_folder: &Path) -> Result<Vec<P
         // the runner runs these, as it has the Python to do it with
         FileSource::Script(_) => bail!("a file list script cannot be run here"),
     };
-    ensure!(!files.is_empty(), "no files to process");
     Ok(files)
 }
 

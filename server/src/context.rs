@@ -48,6 +48,12 @@ pub fn prepare(task: &Task, context: &RunContext, run_folder: &Path) -> Result<P
             .iter()
             .map(|(name, value)| format!("value.{name}={value}")),
     );
+    lines.extend(
+        context
+            .outputs
+            .iter()
+            .map(|(task, folder)| format!("output_of.{task}={}", folder.display())),
+    );
     std::fs::write(run_folder.join(CONTEXT_FILE), lines.join("\n") + "\n")?;
 
     Ok(Prepared {

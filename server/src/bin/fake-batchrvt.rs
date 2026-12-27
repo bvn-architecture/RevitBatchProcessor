@@ -54,6 +54,26 @@ fn main() -> Result<()> {
                 emit(failed)?;
             }
         }
+        // Succeeds only if another "meet" file is processed at the same time.
+        "meet" => {
+            emit(started)?;
+            std::fs::write(model.with_extension("here"), "")?;
+            let folder = model.parent().context("no folder")?;
+            let arrived = || {
+                std::fs::read_dir(folder).map(|entries| {
+                    entries
+                        .filter_map(|e| e.ok())
+                        .filter(|e| e.path().extension().is_some_and(|x| x == "here"))
+                        .count()
+                })
+            };
+            let mut waited = 0;
+            while arrived()? < 2 && waited < 30 {
+                std::thread::sleep(Duration::from_millis(100));
+                waited += 1;
+            }
+            emit(if arrived()? >= 2 { ok } else { failed })?;
+        }
         "crash" => {
             emit(started)?;
             std::process::exit(3);

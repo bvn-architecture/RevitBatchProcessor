@@ -41,6 +41,9 @@ async fn main() -> Result<()> {
         wrapper_script: std::path::absolute(wrapper)?,
         revit_arguments,
         python,
+        // the task file says how many
+        max_instances: u32::MAX,
+        instance_stagger: std::time::Duration::from_secs(30),
     };
     ensure!(
         config.batchrvt.is_file(),

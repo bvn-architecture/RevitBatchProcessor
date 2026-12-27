@@ -25,7 +25,7 @@ use crate::network;
 use crate::project::Catalogue;
 use crate::report::{FileReport, FileState, Report, RunState};
 use crate::runner::{self, RunnerConfig};
-use crate::task::{FileSource, Task};
+use crate::task::{ChainStep, FileSource, RunContext, Task};
 
 const PAGE: &str = include_str!("../web/index.html");
 const RECENT_RUNS: usize = 20;
@@ -56,6 +56,15 @@ struct ProjectView {
     revit_version: Option<u16>,
     root: Option<PathBuf>,
     tasks: Vec<TaskView>,
+    chains: Vec<ChainView>,
+}
+
+#[derive(Serialize)]
+struct ChainView {
+    name: String,
+    error: Option<String>,
+    /// The names of its steps.
+    tasks: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -154,6 +163,7 @@ impl Server {
     /// Processes the queue until [`Server::shut_down`].
     pub async fn work(self: Arc<Self>) {
         while !self.shutdown.is_cancelled() {
+            self.skip_broken_chains();
             let next = self
                 .runs
                 .lock()
@@ -175,7 +185,83 @@ impl Server {
         }
     }
 
+    /// Marks the queued steps whose chain cannot carry on. Ids are in step order, so a
+    /// step is skipped before the one after it is looked at.
+    fn skip_broken_chains(&self) {
+        let mut runs = self.runs.lock().unwrap();
+        let ids: Vec<String> = runs.keys().cloned().collect();
+        for id in ids {
+            let entry = &runs[&id];
+            let Some(step) = entry.report.chain.clone() else {
+                continue;
+            };
+            let broken = entry.report.state == RunState::Queued
+                && runs.values().any(|e| {
+                    e.report
+                        .chain
+                        .as_ref()
+                        .is_some_and(|c| c.id == step.id && c.step < step.step)
+                        && !matches!(
+                            e.report.state,
+                            RunState::Succeeded
+                                | RunState::NothingToDo
+                                | RunState::Queued
+                                | RunState::Running
+                        )
+                });
+            if !broken {
+                continue;
+            }
+            let Some(entry) = runs.get_mut(&id) else {
+                continue;
+            };
+            entry.report.state = RunState::Skipped;
+            entry.report.message = Some("an earlier step of the chain did not succeed".into());
+            for file in &mut entry.report.files {
+                file.state = FileState::Skipped;
+            }
+            let work = self.run_folder(&id).join("work");
+            let saved = std::fs::create_dir_all(&work).and_then(|()| entry.report.save(&work));
+            if let Err(error) = saved {
+                eprintln!("cannot save the report of run {id}: {error}");
+            }
+        }
+    }
+
+    /// Where `rbp.output_of` finds each task of the project: the folder of its last
+    /// successful run. A step of this chain which had nothing to do has no output, and an
+    /// older one must not stand in for it.
+    fn outputs(&self, context: &RunContext) -> BTreeMap<String, PathBuf> {
+        let chain = context.chain.as_ref().map(|c| c.id.as_str());
+        let mut outputs = BTreeMap::new();
+        for entry in self.runs.lock().unwrap().values() {
+            let Some(other) = entry.task.context.as_ref() else {
+                continue;
+            };
+            if other.project != context.project {
+                continue;
+            }
+            match (entry.report.state, &entry.report.output_folder) {
+                (RunState::Succeeded, Some(folder)) => {
+                    outputs.insert(other.task.clone(), folder.clone());
+                }
+                (RunState::NothingToDo, _)
+                    if chain.is_some() && other.chain.as_ref().map(|c| c.id.as_str()) == chain =>
+                {
+                    outputs.remove(&other.task);
+                }
+                _ => {}
+            }
+        }
+        outputs
+    }
+
     async fn run_one(&self, id: &str, task: &Task, cancel: &CancellationToken) {
+        let mut task = task.clone();
+        if let Some(context) = &mut task.context {
+            context.outputs = self.outputs(context);
+        }
+        let task = &task;
         let work = self.run_folder(id).join("work");
         // The allowed folders may have changed since the task was queued.
         let result = match self.check(task) {
@@ -294,6 +380,7 @@ impl Server {
                 revit_version: None,
                 root: None,
                 tasks: Vec::new(),
+                chains: Vec::new(),
             },
             Ok(project) => ProjectView {
                 error: None,
@@ -304,10 +391,40 @@ impl Server {
                     .iter()
                     .map(|task| self.task_view(catalogue, &name, task))
                     .collect(),
+                chains: project
+                    .chains
+                    .iter()
+                    .map(|chain| self.chain_view(catalogue, &name, chain))
+                    .collect(),
                 name,
             },
         };
         Ok(names.into_iter().map(view).collect())
+    }
+
+    fn chain_view(&self, catalogue: &Catalogue, project: &str, name: &str) -> ChainView {
+        let checked = catalogue
+            .compose_chain(project, name, &[])
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|steps| steps.iter().try_for_each(|task| self.check(task)));
+        ChainView {
+            name: name.to_string(),
+            error: checked.err(),
+            tasks: catalogue.chain(name).map(|c| c.tasks).unwrap_or_default(),
+        }
+    }
+
+    fn run_chain(
+        &self,
+        project: &str,
+        chain: &str,
+        skip: &[String],
+    ) -> Result<Vec<String>, (StatusCode, String)> {
+        let steps = self
+            .catalogue()?
+            .compose_chain(project, chain, skip)
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+        self.submit_all(steps, Some(chain))
     }
 
     fn task_view(&self, catalogue: &Catalogue, project: &str, name: &str) -> TaskView {
@@ -358,6 +475,10 @@ impl Server {
                 .get(id)
                 .ok_or((StatusCode::NOT_FOUND, "no such run".to_string()))?;
             let mut task = entry.task.clone();
+            // A repeated step stands alone; it does not restart the rest of its chain.
+            if let Some(context) = &mut task.context {
+                context.chain = None;
+            }
             if failed_only {
                 let failed: Vec<PathBuf> = entry
                     .report
@@ -377,8 +498,19 @@ impl Server {
     }
 
     fn submit(&self, task: Task) -> Result<String, (StatusCode, String)> {
-        self.check(&task)
-            .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+        Ok(self.submit_all(vec![task], None)?.remove(0))
+    }
+
+    /// Queues tasks one after another, with nothing in between: the steps of a chain if it
+    /// is named. All are checked before any is queued.
+    fn submit_all(
+        &self,
+        tasks: Vec<Task>,
+        chain: Option<&str>,
+    ) -> Result<Vec<String>, (StatusCode, String)> {
+        for task in &tasks {
+            self.check(task).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+        }
         let internal = |e: std::io::Error| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
         let mut runs = self.runs.lock().unwrap();
         let now = SystemTime::now()
@@ -390,20 +522,34 @@ impl Server {
             .keys()
             .next_back()
             .and_then(|id| id.parse::<u128>().ok());
-        let id = format!("{:015}", now.max(newest.map_or(0, |n| n + 1)));
-        let folder = self.run_folder(&id);
-        std::fs::create_dir_all(&folder).map_err(internal)?;
-        let json = serde_json::to_vec_pretty(&task).map_err(|e| internal(e.into()))?;
-        std::fs::write(folder.join("submitted.json"), json).map_err(internal)?;
-        let entry = Entry {
-            report: queued_report(&task),
-            task,
-            cancel: CancellationToken::new(),
-        };
-        runs.insert(id.clone(), entry);
+        let first = now.max(newest.map_or(0, |n| n + 1));
+        let of = tasks.len() as u32;
+        let mut ids = Vec::new();
+        for (number, mut task) in (0u32..).zip(tasks) {
+            let id = format!("{:015}", first + u128::from(number));
+            if let (Some(name), Some(context)) = (chain, &mut task.context) {
+                context.chain = Some(ChainStep {
+                    id: format!("{first:015}"),
+                    name: name.to_string(),
+                    step: number + 1,
+                    of,
+                });
+            }
+            let folder = self.run_folder(&id);
+            std::fs::create_dir_all(&folder).map_err(internal)?;
+            let json = serde_json::to_vec_pretty(&task).map_err(|e| internal(e.into()))?;
+            std::fs::write(folder.join("submitted.json"), json).map_err(internal)?;
+            let entry = Entry {
+                report: queued_report(&task),
+                task,
+                cancel: CancellationToken::new(),
+            };
+            runs.insert(id.clone(), entry);
+            ids.push(id);
+        }
         drop(runs);
         self.wake.notify_one();
-        Ok(id)
+        Ok(ids)
     }
 
     fn cancel(&self, id: &str) -> StatusCode {
@@ -534,6 +680,7 @@ fn queued_report(task: &Task) -> Report {
         files,
         output_folder: None,
         library_commit: None,
+        chain: task.context.as_ref().and_then(|c| c.chain.clone()),
     }
 }
 
@@ -554,6 +701,7 @@ pub fn router(server: Arc<Server>) -> Router {
     let api = Router::new()
         .route("/projects", get(projects))
         .route("/projects/{project}/tasks/{task}/run", post(run_task))
+        .route("/projects/{project}/chains/{chain}/run", post(run_chain))
         .route("/runs/{id}/again", post(again))
         .route("/runs/{id}/list/console", get(list_console))
         .route("/status", get(status))
@@ -706,6 +854,29 @@ async fn run_task(
     UrlPath((project, task)): UrlPath<(String, String)>,
 ) -> Response {
     created(server.run_task(&project, &task))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChainRequest {
+    /// Steps to leave out.
+    #[serde(default)]
+    skip: Vec<String>,
+}
+
+async fn run_chain(
+    State(server): State<Arc<Server>>,
+    UrlPath((project, chain)): UrlPath<(String, String)>,
+    Json(request): Json<ChainRequest>,
+) -> Response {
+    match server.run_chain(&project, &chain, &request.skip) {
+        Ok(ids) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({ "id": ids[0], "ids": ids })),
+        )
+            .into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 
 #[derive(Deserialize)]

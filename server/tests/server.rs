@@ -17,6 +17,8 @@ fn open(folder: &Path) -> Arc<Server> {
             wrapper_script: concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/task_wrapper.py").into(),
             revit_arguments: None,
             python: None,
+            max_instances: 4,
+            instance_stagger: std::time::Duration::ZERO,
         },
         data_folder: folder.join("data"),
         script_roots: vec![folder.join("scripts")],

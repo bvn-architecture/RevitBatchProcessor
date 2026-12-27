@@ -67,7 +67,11 @@ one central file opened detached with worksets closed.
 | Run again, or only the unsuccessful files | In progress | |
 | Watch from the local network without the token | Done | Seen from another machine; refuses outside addresses |
 | MCP server | Not started | |
-| Chains of tasks | Not started | |
+| Chains of tasks | In progress | Automated tests only so far |
+| Several Revit instances on one run | In progress | Automated tests only so far |
+| Reuse a Revit session for several files | Not started | |
+| Preview a run's files | Not started | |
+| Create and edit projects in the page | Not started | |
 
 ## Front end
 

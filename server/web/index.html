@@ -168,28 +168,34 @@ function currentView(run) {
   if (!run) return [el("span", { className: "soft" }, "Nothing is running.")];
   const done = run.files.filter(f => !["pending", "running"].includes(f.state)).length;
   const failed = run.files.filter(f => !["pending", "running", "succeeded"].includes(f.state)).length;
-  const file = run.files.find(f => f.state === "running");
   const view = [
     el("div", { className: "row" }, el("strong", {}, run.task), cancelButton(run)),
+    run.chain ? el("div", { className: "soft" }, chainText(run.chain)) : null,
     el("div", { className: "soft" }, run.files.length
       ? `${done} of ${run.files.length} files finished` + (failed ? `, ${failed} not successful` : "")
       : "Finding files…"),
     bar(done, run.files.length),
     run.message ? el("div", {}, run.message) : null,
   ].filter(Boolean);
-  if (!file) return view;
+  // several, if several instances of Revit are at work
+  for (const file of run.files.filter(f => f.state === "running")) view.push(...fileView(run, file));
+  return view;
+}
 
+const chainText = chain => `Chain ${chain.name}: step ${chain.step} of ${chain.of}`;
+
+function fileView(run, file) {
   const activity = file.activity || {};
   const script = activity.script;
   const progress = activity.progress;
-  view.push(
+  const view = [
     el("p", { className: "path" }, el("strong", {}, fileName(file.path)),
        el("div", { className: "soft" }, file.path)),
     el("div", { className: "row" },
        el("span", {}, script ? `Script ${script.number} of ${script.count}: ${script.name}`
                              : "Starting Revit and opening the model…"),
        el("span", { className: "soft" },
-          (file.attempts > 1 ? `attempt ${file.attempts}, ` : "") + elapsed(file.started_ms))));
+          (file.attempts > 1 ? `attempt ${file.attempts}, ` : "") + elapsed(file.started_ms)))];
   if (progress) {
     view.push(
       el("div", { className: "row" }, el("span", {}, progress.label || "Progress"),
@@ -225,6 +231,7 @@ function recentRow(run) {
     el("summary", {}, run.task + " — ", stateText(run.state),
        el("span", { className: "soft" }, ` ${new Date(Number(run.id)).toLocaleString()}`)),
     run.message ? el("pre", {}, run.message) : null,
+    run.chain ? el("div", { className: "soft" }, chainText(run.chain)) : null,
     run.output_folder ? el("div", { className: "soft path" }, "Output: " + run.output_folder) : null,
     run.library_commit
       ? el("div", { className: "soft" }, "Script library: " + run.library_commit) : null,
@@ -246,6 +253,27 @@ function runTask(project, task) {
   }
 }
 
+function chainRow(project, chain) {
+  const boxes = chain.tasks.map(name => [name, el("input", { type: "checkbox", checked: true })]);
+  const run = () => {
+    const skip = boxes.filter(([, box]) => !box.checked).map(([name]) => name);
+    const steps = chain.tasks.filter(name => !skip.includes(name));
+    if (!steps.length) return alert("Every step is switched off.");
+    const running = steps.some(name => busy.includes(`${project.name}: ${name}`));
+    const warning = running ? "Some of it is ALREADY queued or running.\n\n" : "";
+    if (confirm(`${warning}Run "${chain.name}" on "${project.name}"?\n\nSteps: ${steps.join(" → ")}`)) {
+      post(`/api/projects/${encodeURIComponent(project.name)}` +
+           `/chains/${encodeURIComponent(chain.name)}/run`, { skip });
+    }
+  };
+  return el("li", {},
+    el("div", { className: "row" }, el("span", {}, "Chain: " + chain.name),
+       chain.error ? stateText("error") : el("button", { onclick: run }, "Run chain")),
+    chain.error ? el("pre", { className: "error" }, chain.error)
+      : el("div", { className: "soft" }, ...boxes.map(([name, box]) =>
+          el("label", {}, box, ` ${name}  `))));
+}
+
 function projectRow(project) {
   return el("li", {},
     el("div", { className: "row" }, el("strong", {}, project.name),
@@ -256,7 +284,8 @@ function projectRow(project) {
       el("div", { className: "row" }, el("span", {}, task.name),
          task.error ? stateText("error")
                     : el("button", { onclick: () => runTask(project, task) }, "Run")),
-      task.error ? el("pre", { className: "error" }, task.error) : null))));
+      task.error ? el("pre", { className: "error" }, task.error) : null)),
+      ...project.chains.map(chain => chainRow(project, chain))));
 }
 
 // The files are read each time, so they are asked for less often than the status.

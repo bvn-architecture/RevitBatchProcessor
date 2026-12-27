@@ -6,9 +6,12 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
+use futures_util::future::join_all;
 use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
 use serde::Deserialize;
 use serde_json::json;
@@ -41,6 +44,10 @@ pub struct RunnerConfig {
     pub revit_arguments: Option<String>,
     /// Runs a task's `after` scripts, e.g. IronPython's `ipy.exe`.
     pub python: Option<PathBuf>,
+    /// The most Revit instances a run may use at once.
+    pub max_instances: u32,
+    /// How long after one instance the next is started.
+    pub instance_stagger: Duration,
 }
 
 /// Where the output of the `after` scripts goes, inside the run folder.
@@ -130,6 +137,7 @@ pub async fn run_observed(
         files: Vec::new(),
         output_folder: None,
         library_commit: None,
+        chain: task.context.as_ref().and_then(|c| c.chain.clone()),
     };
     publish(&report, &run_folder, on_change);
 
@@ -169,6 +177,10 @@ pub async fn run_observed(
         _ = sleep_until(deadline) => return finish(report, RunState::TimedOut, &run_folder, on_change),
     };
     match resolved {
+        Ok(files) if files.is_empty() => {
+            report.message = Some("no files to process".into());
+            return finish(report, RunState::NothingToDo, &run_folder, on_change);
+        }
         Ok(files) => report.files = files.into_iter().map(FileReport::pending).collect(),
         Err(error) => {
             report.message = Some(format!("{error:#}"));
@@ -177,72 +189,34 @@ pub async fn run_observed(
     }
     publish(&report, &run_folder, on_change);
 
-    let mut stopped = None;
-    for index in 0..report.files.len() {
-        if cancel.is_cancelled() {
-            stopped = Some(RunState::Cancelled);
-        } else if deadline.is_some_and(|d| Instant::now() >= d) {
-            stopped = Some(RunState::TimedOut);
-        }
-        if stopped.is_some() {
-            break;
-        }
+    let count = report.files.len();
+    let instances = (task.instances.min(config.max_instances).max(1) as usize).min(count);
+    let files = Files {
+        config,
+        task,
+        run_folder: &run_folder,
+        context_file,
+        deadline,
+        cancel,
+        on_change,
+        report: Mutex::new(report),
+        next: AtomicUsize::new(0),
+        aborted: AtomicBool::new(false),
+    };
+    join_all((0..instances).map(|instance| files.work(instance as u32))).await;
 
-        let path = report.files[index].path.clone();
-        if !path.is_file() {
-            report.files[index].state = FileState::MissingFile;
-        } else {
-            for attempt in 1..=task.on_failure.retries.saturating_add(1) {
-                let folder = run_folder
-                    .join(format!("file-{:04}", index + 1))
-                    .join(format!("attempt-{attempt}"));
-                let file = &mut report.files[index];
-                file.state = FileState::Running;
-                file.attempts = attempt;
-                file.log_folder = Some(folder.clone());
-                file.started_ms = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .ok()
-                    .map(|d| d.as_millis() as u64);
-                file.message = None;
-                file.activity = Some(Activity::default());
-                publish(&report, &run_folder, on_change);
-
-                // A fault in one file must not leave the report saying "running" for ever.
-                let mut on_activity = |activity: &Activity| {
-                    report.files[index].activity = Some(activity.clone());
-                    publish(&report, &run_folder, on_change);
-                };
-                let outcome = run_file(
-                    config,
-                    task,
-                    &path,
-                    &folder,
-                    context_file,
-                    deadline,
-                    cancel,
-                    &mut on_activity,
-                )
-                .await
-                .unwrap_or_else(|e| Attempt::new(FileState::NotStarted, format!("{e:#}")));
-                report.files[index].state = outcome.state;
-                report.files[index].message = outcome.message;
-                report.files[index].activity = None;
-
-                let out_of_time = deadline.is_some_and(|d| Instant::now() >= d);
-                if outcome.state == FileState::Succeeded || cancel.is_cancelled() || out_of_time {
-                    break;
-                }
-            }
-        }
-        publish(&report, &run_folder, on_change);
-
-        let failed = report.files[index].state != FileState::Succeeded;
-        if failed && task.on_failure.then == Then::AbortTask && !cancel.is_cancelled() {
-            stopped = Some(RunState::Aborted);
-            break;
-        }
-    }
+    let aborted = files.aborted.load(Ordering::SeqCst);
+    let mut report = files.report.into_inner().unwrap_or_else(|e| e.into_inner());
+    let unstarted = report.files.iter().any(|f| f.state == FileState::Pending);
+    let stopped = if aborted {
+        Some(RunState::Aborted)
+    } else if unstarted && cancel.is_cancelled() {
+        Some(RunState::Cancelled)
+    } else if unstarted && deadline.is_some_and(|d| Instant::now() >= d) {
+        Some(RunState::TimedOut)
+    } else {
+        None
+    };
 
     for file in &mut report.files {
         if file.state == FileState::Pending {
@@ -301,6 +275,117 @@ fn finish(
     Ok(report)
 }
 
+/// The files of one run, shared by the Revit instances working through them.
+struct Files<'a> {
+    config: &'a RunnerConfig,
+    task: &'a Task,
+    run_folder: &'a Path,
+    context_file: Option<&'a Path>,
+    deadline: Option<Instant>,
+    cancel: &'a CancellationToken,
+    on_change: &'a (dyn Fn(&Report) + Send + Sync),
+    report: Mutex<Report>,
+    /// The index of the next file nobody has taken.
+    next: AtomicUsize,
+    aborted: AtomicBool,
+}
+
+impl Files<'_> {
+    /// Changes the report and publishes it.
+    fn change<T>(&self, change: impl FnOnce(&mut Report) -> T) -> T {
+        let mut report = self.report.lock().unwrap_or_else(|e| e.into_inner());
+        let result = change(&mut report);
+        publish(&report, self.run_folder, self.on_change);
+        result
+    }
+
+    fn stopping(&self) -> bool {
+        self.cancel.is_cancelled()
+            || self.deadline.is_some_and(|d| Instant::now() >= d)
+            || self.aborted.load(Ordering::SeqCst)
+    }
+
+    /// One instance: takes files until there are none left. `instance` counts from 0 and
+    /// sets how long it waits first, so that Revit is not started several times at once.
+    async fn work(&self, instance: u32) {
+        let start = Instant::now() + self.config.instance_stagger.saturating_mul(instance);
+        let count = self.change(|report| report.files.len());
+        while Instant::now() < start {
+            if self.stopping() || self.next.load(Ordering::SeqCst) >= count {
+                return;
+            }
+            tokio::time::sleep(POLL_INTERVAL.min(start - Instant::now())).await;
+        }
+        while !self.stopping() {
+            let index = self.next.fetch_add(1, Ordering::SeqCst);
+            if index >= count {
+                break;
+            }
+            self.one(index).await;
+        }
+    }
+
+    async fn one(&self, index: usize) {
+        let task = self.task;
+        let path = self.change(|report| report.files[index].path.clone());
+        if !path.is_file() {
+            self.change(|report| report.files[index].state = FileState::MissingFile);
+        } else {
+            for attempt in 1..=task.on_failure.retries.saturating_add(1) {
+                let folder = self
+                    .run_folder
+                    .join(format!("file-{:04}", index + 1))
+                    .join(format!("attempt-{attempt}"));
+                self.change(|report| {
+                    let file = &mut report.files[index];
+                    file.state = FileState::Running;
+                    file.attempts = attempt;
+                    file.log_folder = Some(folder.clone());
+                    file.started_ms = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .ok()
+                        .map(|d| d.as_millis() as u64);
+                    file.message = None;
+                    file.activity = Some(Activity::default());
+                });
+
+                // A fault in one file must not leave the report saying "running" for ever.
+                let mut on_activity = |activity: &Activity| {
+                    self.change(|report| report.files[index].activity = Some(activity.clone()));
+                };
+                let outcome = run_file(
+                    self.config,
+                    task,
+                    &path,
+                    &folder,
+                    self.context_file,
+                    self.deadline,
+                    self.cancel,
+                    &mut on_activity,
+                )
+                .await
+                .unwrap_or_else(|e| Attempt::new(FileState::NotStarted, format!("{e:#}")));
+                let state = outcome.state;
+                self.change(|report| {
+                    let file = &mut report.files[index];
+                    file.state = outcome.state;
+                    file.message = outcome.message;
+                    file.activity = None;
+                });
+
+                let out_of_time = self.deadline.is_some_and(|d| Instant::now() >= d);
+                if state == FileState::Succeeded || self.cancel.is_cancelled() || out_of_time {
+                    break;
+                }
+            }
+        }
+        let failed = self.change(|report| report.files[index].state != FileState::Succeeded);
+        if failed && task.on_failure.then == Then::AbortTask && !self.cancel.is_cancelled() {
+            self.aborted.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
 /// Saving progress is best effort: Windows can refuse to replace a file which is being read.
 /// The final save in [`finish`] is not.
 fn publish(report: &Report, run_folder: &Path, on_change: &(dyn Fn(&Report) + Send + Sync)) {
@@ -351,7 +436,6 @@ async fn find_files(
         .filter(|line| !line.is_empty())
         .map(|line| root.clone().unwrap_or_default().join(line))
         .collect();
-    anyhow::ensure!(!files.is_empty(), "no files to process");
     Ok(files)
 }
 

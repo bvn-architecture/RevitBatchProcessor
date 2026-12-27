@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{ensure, Context as _, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::task::{FileSource, OnFailure, OpenOptions, RunContext, Task, Timeouts};
+use crate::task::{one, FileSource, OnFailure, OpenOptions, RunContext, Task, Timeouts};
 
 /// The oldest Revit supported.
 pub const OLDEST_REVIT: u16 = 2026;
@@ -32,6 +32,16 @@ pub struct Project {
     pub values: BTreeMap<String, String>,
     /// The task templates which apply to this project.
     #[serde(default)]
+    pub tasks: Vec<String>,
+    /// The chains which apply to this project.
+    #[serde(default)]
+    pub chains: Vec<String>,
+}
+
+/// Tasks run one after another on a project.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Chain {
     pub tasks: Vec<String>,
 }
 
@@ -65,6 +75,8 @@ pub struct Template {
     pub timeouts: Timeouts,
     #[serde(default)]
     pub on_failure: OnFailure,
+    #[serde(default = "one")]
+    pub instances: u32,
 }
 
 /// Where projects, tasks and scripts are.
@@ -72,6 +84,7 @@ pub struct Template {
 pub struct Catalogue {
     pub projects: PathBuf,
     pub tasks: PathBuf,
+    pub chains: PathBuf,
     pub library: PathBuf,
     /// Shared libraries (e.g. duHast) for each Revit version.
     pub libraries: BTreeMap<u16, Vec<PathBuf>>,
@@ -113,6 +126,54 @@ impl Catalogue {
         load(&self.tasks, name)
     }
 
+    pub fn chain(&self, name: &str) -> Result<Chain> {
+        let chain: Chain = load(&self.chains, name)?;
+        ensure!(!chain.tasks.is_empty(), "the chain has no tasks");
+        for (i, task) in chain.tasks.iter().enumerate() {
+            ensure!(
+                !chain.tasks[..i].contains(task),
+                "the chain lists the task {task} twice"
+            );
+        }
+        Ok(chain)
+    }
+
+    /// The steps of a chain on a project, without those in `skip`.
+    pub fn compose_chain(
+        &self,
+        project_name: &str,
+        chain_name: &str,
+        skip: &[String],
+    ) -> Result<Vec<Task>> {
+        let project = self
+            .project(project_name)
+            .with_context(|| format!("project {project_name}"))?;
+        ensure!(
+            project.chains.iter().any(|c| c == chain_name),
+            "the project does not list the chain {chain_name}"
+        );
+        let chain = self
+            .chain(chain_name)
+            .with_context(|| format!("chain {chain_name}"))?;
+        for name in skip {
+            ensure!(
+                chain.tasks.contains(name),
+                "the chain has no task {name} to skip"
+            );
+        }
+        let steps: Vec<Task> = chain
+            .tasks
+            .iter()
+            .filter(|task| !skip.contains(task))
+            .map(|task| {
+                self.compose_task(project_name, &project, task)
+                    .with_context(|| format!("step {task}"))
+            })
+            .collect::<Result<_>>()?;
+        ensure!(!steps.is_empty(), "every step is switched off");
+        Ok(steps)
+    }
+
     /// The script for a Revit version: `folder/2027/name.py` if there is one, otherwise
     /// `folder/name.py`.
     fn script(&self, script: &Path, version: u16) -> Result<PathBuf> {
@@ -140,6 +201,10 @@ impl Catalogue {
             project.tasks.iter().any(|t| t == task_name),
             "the project does not list the task {task_name}"
         );
+        self.compose_task(project_name, &project, task_name)
+    }
+
+    fn compose_task(&self, project_name: &str, project: &Project, task_name: &str) -> Result<Task> {
         let template = self
             .template(task_name)
             .with_context(|| format!("task {task_name}"))?;
@@ -193,13 +258,16 @@ impl Catalogue {
             revit_version: Some(version),
             timeouts: template.timeouts,
             on_failure: template.on_failure,
+            instances: template.instances,
             context: Some(RunContext {
                 project: project_name.to_string(),
                 task: task_name.to_string(),
                 root: project.root.clone(),
                 output: in_root(&output).join(task_name),
                 library: self.library.clone(),
-                values: project.values,
+                values: project.values.clone(),
+                chain: None,
+                outputs: Default::default(),
             }),
         };
         task.validate()?;

@@ -541,6 +541,7 @@ dependencies = [
  "anyhow",
  "axum",
  "chrono",
+ "futures-util",
  "getrandom",
  "process-wrap",
  "serde",
