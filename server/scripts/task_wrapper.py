@@ -46,7 +46,8 @@ def Prepare(job):
 def Main():
     job = ReadJob()
     eventsPath = str(job["events_path"])
-    WriteEvent(eventsPath, event="started")
+    # lets the server watch this Revit, among others which may be running
+    WriteEvent(eventsPath, event="started", pid=System.Diagnostics.Process.GetCurrentProcess().Id)
     try:
         scripts = Prepare(job)
     except BaseException as e:

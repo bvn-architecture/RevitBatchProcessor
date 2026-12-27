@@ -60,7 +60,11 @@ const LIST_TIMEOUT_S: u64 = 600;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 enum Event {
-    Started,
+    Started {
+        /// The process id of the Revit running the scripts.
+        #[serde(default)]
+        pid: Option<u32>,
+    },
     Script {
         name: String,
         number: u32,
@@ -609,6 +613,7 @@ async fn monitor(
     let mut outcome: Option<Attempt> = None;
     let mut batchrvt_gone: Option<Instant> = None;
     let mut revit_checked: Option<Instant> = None;
+    let mut revit_pid = None;
 
     loop {
         // Check for exit before reading, so the last events cannot be missed.
@@ -621,7 +626,11 @@ async fn monitor(
                 && revit_checked.is_none_or(|at| at.elapsed() >= REVIT_CHECK_INTERVAL);
             let revit_running = if check_due {
                 revit_checked = Some(Instant::now());
-                host::count_revit_processes().await
+                // Only this Revit matters, if it is known; others may be at work.
+                match revit_pid {
+                    Some(pid) => host::revit_is_running(pid).await.map(usize::from),
+                    None => host::count_revit_processes().await,
+                }
             } else {
                 None
             };
@@ -638,7 +647,8 @@ async fn monitor(
         seen = events.len();
         for event in events.into_iter().skip(seen - new) {
             match event {
-                Event::Started if !started => {
+                Event::Started { pid } if !started => {
+                    revit_pid = pid;
                     started = true;
                     limit = Instant::now() + seconds(task.timeouts.per_file_s);
                 }
@@ -727,7 +737,8 @@ async fn monitor(
 }
 
 /// Whether to stop what BatchRvt left behind, `since` it exited. `revit_running` counts
-/// every Revit on the machine, or is `None` if that was not looked up or cannot be told.
+/// its Revit if that is known, else every Revit on the machine; `None` if that was not looked
+/// up or cannot be told.
 fn stop_leftovers(since: Duration, revit_running: Option<usize>) -> bool {
     since >= LEFTOVER_GRACE || (since >= LEFTOVER_SETTLE && revit_running == Some(0))
 }

@@ -101,9 +101,7 @@ Repeating a step ("Run again") runs that step alone.
 A task with `"instances": 4` has that many Revit instances take files from one queue, up to the
 server's `max_instances` (1 unless set) and started some seconds apart: `instance_stagger_s` in
 the task, otherwise in the server settings, otherwise 60. The scripts
-must be able to write their output side by side. While other instances are running, a file
-whose Revit has closed can take up to a minute longer to finish, as the server cannot tell
-whose leftover processes are whose.
+must be able to write their output side by side.
 
 ## Settings file
 
