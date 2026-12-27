@@ -2,8 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use std::path::Path;
+
 use super::{session, Entry, Server, SessionView};
 use crate::report::{Report, RunState};
+use crate::runner;
 
 const RECENT_RUNS: usize = 20;
 /// The most returned when the recent runs are asked for by time.
@@ -55,14 +58,21 @@ pub struct RunView {
     pub id: String,
     #[serde(flatten)]
     pub report: Report,
+    /// There is output of a file list script to show.
+    pub list_log: bool,
+    /// There is output of `after` scripts to show.
+    pub after_log: bool,
     /// Set if the run is a live session.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionView>,
 }
 
 impl RunView {
-    pub(super) fn of(id: &str, entry: &Entry) -> Self {
+    pub(super) fn of(id: &str, entry: &Entry, run_folder: &Path) -> Self {
+        let work = run_folder.join("work");
         Self {
+            list_log: work.join(runner::LIST_LOG).is_file(),
+            after_log: work.join(runner::AFTER_LOG).is_file(),
             id: id.to_string(),
             report: entry.report.clone(),
             session: session::view(entry),
@@ -76,12 +86,12 @@ impl Server {
             .lock()
             .unwrap()
             .get(id)
-            .map(|e| RunView::of(id, e))
+            .map(|e| RunView::of(id, e, &self.run_folder(id)))
     }
 
     pub(super) fn status(&self, filter: &Filter) -> Status {
         let runs = self.runs.lock().unwrap();
-        let view = |(id, e): (&String, &Entry)| RunView::of(id, e);
+        let view = |(id, e): (&String, &Entry)| RunView::of(id, e, &self.run_folder(id));
         let in_state = |state: RunState| runs.iter().filter(move |(_, e)| e.report.state == state);
         let finished = || {
             runs.iter()

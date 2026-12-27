@@ -4,7 +4,7 @@ import { PageTitle } from "../ui/PageTitle";
 import { act as actor } from "./actions";
 import { Console, type Watched } from "./Console";
 import { STATES, statusUrl, type When } from "./filter";
-import { words } from "./format";
+import { fileName, words } from "./format";
 import { ProjectRow } from "./Projects";
 import { CancelButton, Current, RecentRun, type ShowConsole } from "./Runs";
 import { Session } from "./Session";
@@ -20,9 +20,11 @@ export function StatusPage() {
   // `key` starts the console over when it is asked for again
   const [console_, setConsole] = useState<{ key: number; watched: Watched } | null>(null);
 
-  const show: ShowConsole = (run, file) => setConsole((shown) => ({
+  const show: ShowConsole = (run, log) => setConsole((shown) => ({
     key: (shown?.key ?? 0) + 1,
-    watched: { run: run.id, index: run.files.findIndex((f) => f.path === file.path), path: file.path },
+    watched: typeof log === "string"
+      ? { run: run.id, log, title: `${run.task}, ${log === "list" ? "file list" : "after scripts"}` }
+      : { run: run.id, log: `files/${run.files.findIndex((f) => f.path === log.path)}`, title: fileName(log.path) },
   }));
 
   const waiting = status ? [status.current, ...status.queued].filter((r) => !!r) : [];

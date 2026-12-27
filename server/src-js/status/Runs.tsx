@@ -2,7 +2,7 @@ import type { Act } from "./actions";
 import { elapsed, fileName, words } from "./format";
 import type { FileReport, Request, Run } from "./types";
 
-export type ShowConsole = (run: Run, file: FileReport) => void;
+export type ShowConsole = (run: Run, log: FileReport | "list" | "after") => void;
 
 const StateText = ({ state }: { state: string }) => <span className={state}>{words(state)}</span>;
 const Bar = ({ value, max }: { value: number; max: number }) => <progress value={value} max={Math.max(max, 1)} />;
@@ -19,6 +19,14 @@ export function CancelButton({ run, act }: { run: Run; act: Act }) {
 
 const ConsoleButton = ({ run, file, show }: { run: Run; file: FileReport; show: ShowConsole }) =>
   file.log_folder ? <button onClick={() => show(run, file)}>Show console</button> : null;
+
+/** Of the scripts which run outside Revit, and so belong to the run rather than to a file. */
+const OutsideButtons = ({ run, show }: { run: Run; show: ShowConsole }) => (
+  <div>
+    {run.list_log && <button onClick={() => show(run, "list")}>Show console: file list</button>}{" "}
+    {run.after_log && <button onClick={() => show(run, "after")}>Show console: after scripts</button>}
+  </div>
+);
 
 function RunningFile({ run, file, show }: { run: Run; file: FileReport; show: ShowConsole }) {
   const script = file.activity?.script;
@@ -60,6 +68,7 @@ export function Current({ run, act, show }: { run: Run | null | undefined; act: 
       </div>
       <Bar value={done} max={run.files.length} />
       {run.message && <div>{run.message}</div>}
+      <OutsideButtons run={run} show={show} />
       {/* several, if several instances of Revit are at work */}
       {run.files.map((file, i) => file.state === "running"
         && <RunningFile key={i} run={run} file={file} show={show} />)}
@@ -110,6 +119,7 @@ export function RecentRun({ run, act, show }: { run: Run; act: Act; show: ShowCo
         {run.session
           ? <ul>{run.session.requests.map((r) => <RequestRow key={r.number} request={r} />)}</ul>
           : <Again run={run} act={act} />}
+        <OutsideButtons run={run} show={show} />
         <ul>
           {run.files.map((file, i) => (
             <li key={i}>

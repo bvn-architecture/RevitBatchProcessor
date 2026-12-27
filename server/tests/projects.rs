@@ -675,6 +675,8 @@ async fn a_flow_is_saved_checked_and_run() {
     let last = finished(&app, created["ids"][1].as_str().unwrap()).await;
     assert_eq!(last["state"], "succeeded", "{last}");
     assert_eq!(last["chain"]["name"], "mine");
+    assert_eq!(last["after_log"], true, "{last}");
+    assert_eq!(last["list_log"], false);
     let (_, result) = post(&app, "/api/flow-check", alone).await;
     assert_eq!(result[0]["problems"], json!([]), "{result}");
 
@@ -736,6 +738,9 @@ async fn a_gathering_step_hands_its_files_to_later_steps() {
     let gathered = finished(&app, created["ids"][0].as_str().unwrap()).await;
     assert_eq!(gathered["state"], "succeeded", "{gathered}");
     assert_eq!(names(&gathered), ["ok.rvt"]);
+    // its script's output is there to show
+    assert_eq!(gathered["list_log"], true);
+    assert_eq!(gathered["after_log"], false);
     let processed = finished(&app, created["ids"][1].as_str().unwrap()).await;
     assert_eq!(processed["state"], "succeeded", "{processed}");
     assert_eq!(names(&processed), ["ok.rvt"]);

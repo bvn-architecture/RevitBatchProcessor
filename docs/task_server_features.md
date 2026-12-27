@@ -90,6 +90,7 @@ one central file opened detached with worksets closed.
 | Console output on request | Done | Finished runs seen in a real browser |
 | Queue, recent runs and cancel buttons | In progress | Page seen in a browser; cancel not tried from it |
 | Recent runs filtered by status, and by day (on, after, before) | Done | |
+| Console of file list and `after` scripts on the page | Done | |
 | Front end in React and TypeScript | Done | Source in `server/src-js/`; rules in `task_server_coding_conventions.md` |
 
 ## Revit, testing and delivery

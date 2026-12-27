@@ -18,9 +18,9 @@
 .flows-page .soft { font-size: .9rem; }
 .link { text-align: center; color: var(--soft); min-height: 1.6rem; font-size: .9rem; }
 /* The frame says where a block's scripts run. A wrong step is marked inside it. */
-.flows-page .card.runs-revit { border: 2em solid var(--runs-revit); }
-.flows-page .card.runs-outside { border: 2em solid var(--runs-outside); }
-.flows-page .card.runs-both { border: 2em solid var(--runs-both); }
+.flows-page .card.runs-revit { border: .5em solid var(--runs-revit); }
+.flows-page .card.runs-outside { border: .5em solid var(--runs-outside); }
+.flows-page .card.runs-both { border: .5em solid var(--runs-both); }
 .flows-page .step.wrong { outline: 3px solid var(--bad); outline-offset: -3px; }
 .flows-page .legend { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin-top: .5rem; }
 .legend span { border-left: 1em solid; padding-left: .3rem; }

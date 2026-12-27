@@ -27,6 +27,8 @@ export interface Run {
   state: string;
   message?: string | null;
   files: FileReport[];
+  list_log: boolean;
+  after_log: boolean;
   chain?: { name: string; step: number; of: number } | null;
   output_folder?: string | null;
   library_commit?: string | null;

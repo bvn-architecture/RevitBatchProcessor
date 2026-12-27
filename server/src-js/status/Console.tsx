@@ -1,15 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { get, message } from "../ui/api";
-import { fileName } from "./format";
 import { SectionView } from "./logview/LogSections";
 import { LogModel, type Section } from "./logview/model";
 
-/** The console of one file of one run. */
+/** One log of one run: a file's, or that of the scripts run outside Revit. */
 export interface Watched {
   run: string;
-  index: number;
-  path: string;
+  /** Its part of the address: `files/0`, `list` or `after`. */
+  log: string;
+  title: string;
 }
 
 interface Chunk {
@@ -42,7 +42,7 @@ export function Console({ watched, close }: { watched: Watched; close: () => voi
     const read = async (): Promise<void> => {
       try {
         for (;;) {
-          const url = `/api/runs/${watched.run}/files/${watched.index}/console?from=${next}`;
+          const url = `/api/runs/${watched.run}/${watched.log}/console?from=${next}`;
           const response = await get(url);
           if (stopped) return;
           if (!response.ok) {
@@ -59,7 +59,7 @@ export function Console({ watched, close }: { watched: Watched; close: () => voi
           model.feed(chunk.text);
           if (chunk.done) model.finish();
           setNote(chunk.done && !next
-            ? `The console log is empty (file ${watched.index + 1} of run ${watched.run}).` : "");
+            ? `The console log is empty (${watched.log} of run ${watched.run}).` : "");
           redraw();
           if (chunk.done) return;
           if (!more) break;
@@ -97,7 +97,7 @@ export function Console({ watched, close }: { watched: Watched; close: () => voi
   return (
     <section id="console" ref={section}>
       <div className="row">
-        <h2>Console: {fileName(watched.path)}</h2>
+        <h2>Console: {watched.title}</h2>
         <span>
           <button onClick={() => {
             const line = model.nextError();
