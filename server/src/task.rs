@@ -131,7 +131,7 @@ pub enum OpenMode {
     CreateNewLocal,
 }
 
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Worksets {
     #[default]

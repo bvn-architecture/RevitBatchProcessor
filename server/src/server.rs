@@ -27,11 +27,13 @@ use crate::report::{FileReport, FileState, Report, RunState};
 use crate::runner::{self, RunnerConfig};
 use crate::task::{ChainStep, FileSource, RunContext, Task};
 
+mod flows;
 mod session;
 
 pub use session::{History, Request as SessionRequest, RequestState, SessionView};
 
 const PAGE: &str = include_str!("../web/index.html");
+const FLOW_PAGE: &str = include_str!("../web/flows.html");
 const RECENT_RUNS: usize = 20;
 /// The most console output returned by one request.
 const CONSOLE_CHUNK: u64 = 64 * 1024;
@@ -747,9 +749,11 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/runs/{id}/files/{file}/console", get(console))
         .route("/runs/{id}/after/console", get(after_console))
         .merge(session::routes())
+        .merge(flows::routes())
         .route_layer(middleware::from_fn_with_state(server.clone(), authorise));
     Router::new()
         .route("/", get(page))
+        .route("/flows", get(flow_page))
         .nest("/api", api)
         .layer(middleware::from_fn_with_state(server.clone(), local_only))
         .with_state(server)
@@ -793,9 +797,17 @@ async fn authorise(State(server): State<Arc<Server>>, request: Request, next: Ne
     }
 }
 
-async fn page() -> impl IntoResponse {
+fn html(page: &'static str) -> impl IntoResponse {
     let policy = "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'";
-    ([(header::CONTENT_SECURITY_POLICY, policy)], Html(PAGE))
+    ([(header::CONTENT_SECURITY_POLICY, policy)], Html(page))
+}
+
+async fn page() -> impl IntoResponse {
+    html(PAGE)
+}
+
+async fn flow_page() -> impl IntoResponse {
+    html(FLOW_PAGE)
 }
 
 async fn status(State(server): State<Arc<Server>>) -> Response {

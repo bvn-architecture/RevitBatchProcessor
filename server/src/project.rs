@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{ensure, Context as _, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::task::{one, FileSource, Live, OnFailure, OpenOptions, RunContext, Task, Timeouts};
+use crate::task::{
+    one, FileSource, Live, OnFailure, OpenOptions, RunContext, Task, Timeouts, Worksets,
+};
 
 /// The oldest Revit supported.
 pub const OLDEST_REVIT: u16 = 2026;
@@ -36,6 +38,53 @@ pub struct Project {
     /// The chains which apply to this project.
     #[serde(default)]
     pub chains: Vec<String>,
+}
+
+/// A chain put together on the web page, whose steps can change some of a task's settings.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Flow {
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Step {
+    pub task: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instances: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_stagger_s: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per_file_s: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worksets: Option<Worksets>,
+}
+
+impl Flow {
+    pub fn check(&self) -> Result<()> {
+        ensure!(!self.steps.is_empty(), "the flow has no steps");
+        for (i, step) in self.steps.iter().enumerate() {
+            ensure!(
+                !self.steps[..i].iter().any(|s| s.task == step.task),
+                "the flow has the task {} twice",
+                step.task
+            );
+        }
+        Ok(())
+    }
+}
+
+impl From<Chain> for Flow {
+    fn from(chain: Chain) -> Self {
+        let step = |task| Step {
+            task,
+            ..Step::default()
+        };
+        Self {
+            steps: chain.tasks.into_iter().map(step).collect(),
+        }
+    }
 }
 
 /// Tasks run one after another on a project.
@@ -65,6 +114,14 @@ pub struct Template {
     pub uses_files: String,
     #[serde(default)]
     pub needs_values: Vec<String>,
+    /// What the web page calls it.
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Tasks whose output its scripts read with `rbp.output_of`.
+    #[serde(default)]
+    pub needs_output_of: Vec<String>,
     /// Relative to the script library.
     pub scripts: Vec<PathBuf>,
     #[serde(default)]
@@ -87,6 +144,8 @@ pub struct Catalogue {
     pub projects: PathBuf,
     pub tasks: PathBuf,
     pub chains: PathBuf,
+    /// Flows saved from the web page.
+    pub flows: PathBuf,
     pub library: PathBuf,
     /// Shared libraries (e.g. duHast) for each Revit version.
     pub libraries: BTreeMap<u16, Vec<PathBuf>>,
@@ -138,6 +197,46 @@ impl Catalogue {
             );
         }
         Ok(chain)
+    }
+
+    pub fn flow(&self, name: &str) -> Result<Flow> {
+        let flow: Flow = load(&self.flows, name)?;
+        flow.check()?;
+        Ok(flow)
+    }
+
+    /// One step of a flow on a project. A flow is not listed by a project: any can use it.
+    pub fn compose_step(&self, project_name: &str, step: &Step) -> Result<Task> {
+        let project = self
+            .project(project_name)
+            .with_context(|| format!("project {project_name}"))?;
+        let mut task = self.compose_task(project_name, &project, &step.task)?;
+        task.instances = step.instances.unwrap_or(task.instances);
+        task.instance_stagger_s = step.instance_stagger_s.or(task.instance_stagger_s);
+        task.timeouts.per_file_s = step.per_file_s.unwrap_or(task.timeouts.per_file_s);
+        task.open.worksets = step.worksets.unwrap_or(task.open.worksets);
+        task.validate()?;
+        Ok(task)
+    }
+
+    pub fn compose_flow(
+        &self,
+        project_name: &str,
+        flow: &Flow,
+        skip: &[String],
+    ) -> Result<Vec<Task>> {
+        flow.check()?;
+        let steps: Vec<Task> = flow
+            .steps
+            .iter()
+            .filter(|step| !skip.contains(&step.task))
+            .map(|step| {
+                self.compose_step(project_name, step)
+                    .with_context(|| format!("step {}", step.task))
+            })
+            .collect::<Result<_>>()?;
+        ensure!(!steps.is_empty(), "every step is switched off");
+        Ok(steps)
     }
 
     /// A live session on one file of a project. `loop_script` is the server's own script

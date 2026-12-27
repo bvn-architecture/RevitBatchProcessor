@@ -1,6 +1,6 @@
 # Flow builder: outline
 
-Written 27 December 2026. A proposal: nothing here is built yet.
+Written 27 December 2026. Stage 1 is built; see [the server README](../server/README.md). Flows run one step after another.
 
 ## Aim
 
@@ -64,7 +64,7 @@ The data model does not tie this down: a node view could be added over the same 
 
 ## Not included
 
-- Branches, conditions and loops.
+- Branches, conditions and loops: blocks run one after another.
 - Editing script text on the page.
 
 ## To decide

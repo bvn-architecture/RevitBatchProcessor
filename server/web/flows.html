@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flows · RBP task server</title>
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent);
+          --soft: color-mix(in srgb, currentColor 65%, transparent);
+          --good: #2e8b57; --bad: #c8453c; --busy: #3b7dd8; }
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 62rem; margin: 0 auto; padding: 1.5rem; }
+  h1 { font-size: 1.3rem; } h2 { font-size: 1rem; margin: 0 0 .5rem; }
+  button, input, select { font: inherit; }
+  .bar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .75rem 0; }
+  .columns { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
+  #blocks-column { flex: 1 1 14rem; } #flow-column { flex: 3 1 26rem; }
+  ul, ol { list-style: none; padding: 0; margin: 0; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem; }
+  .block { margin-bottom: .5rem; cursor: grab; }
+  .row { display: flex; justify-content: space-between; gap: .75rem; align-items: baseline; }
+  .soft { color: var(--soft); font-size: .9rem; } .path { overflow-wrap: anywhere; }
+  .link { text-align: center; color: var(--soft); min-height: 1.6rem; font-size: .9rem; }
+  .bad { color: var(--bad); } .good { color: var(--good); }
+  .step.wrong { border-color: var(--bad); }
+  .step.off { opacity: .55; }
+  .drop { border: 1px dashed var(--line); border-radius: 8px; padding: 1.5rem; text-align: center; }
+  .settings label { display: inline-block; margin: .25rem .9rem .25rem 0; }
+  .settings input { width: 6rem; }
+  summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="row"><h1>Flows</h1><a href="/">Status and runs</a></div>
+<p id="problem" class="bad" role="alert"></p>
+<div class="bar">
+  <label>Flow <select id="flow"></select></label>
+  <label>Name <input id="name" size="24" maxlength="60"></label>
+  <label>Project <select id="project"></select></label>
+</div>
+<div class="columns">
+  <section id="blocks-column">
+    <h2>Blocks</h2>
+    <input id="search" placeholder="search" type="search">
+    <ul id="blocks"></ul>
+  </section>
+  <section id="flow-column">
+    <h2>Steps, run from the top</h2>
+    <ol id="steps"></ol>
+    <div id="drop" class="drop soft">Add a block with + or drag it here.</div>
+    <div class="bar">
+      <button id="check">Check</button>
+      <button id="save">Save</button>
+      <button id="run">Run</button>
+      <button id="delete">Delete</button>
+      <span id="result" role="status"></span>
+    </div>
+  </section>
+</div>
+<script>
+"use strict";
+let token = localStorage.getItem("token");
+const headers = () => token ? { Authorization: "Bearer " + token } : {};
+const $ = id => document.getElementById(id);
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  Object.assign(node, props);
+  node.append(...children.filter(c => c !== null && c !== undefined && c !== false));
+  return node;
+}
+
+let blocks = [], flows = [], projects = [];
+let steps = [];        // { task, instances?, ..., off? }; `off` is only for running
+let loaded = null;     // the flow the steps came from
+let checks = {};       // task -> what the last check said
+const open = new Set();  // the steps whose settings are shown
+
+const block = name => blocks.find(b => b.name === name);
+const title = name => block(name)?.title || name;
+const SETTINGS = ["instances", "instance_stagger_s", "per_file_s", "worksets"];
+const saved = step => Object.fromEntries(
+  ["task", ...SETTINGS].filter(k => step[k] !== undefined && step[k] !== null).map(k => [k, step[k]]));
+const current = () => ({ steps: steps.map(saved) });
+const changed = () => !loaded || loaded.name !== $("name").value.trim()
+  || JSON.stringify(loaded.steps.map(saved)) !== JSON.stringify(current().steps);
+
+function say(text, good) {
+  $("result").textContent = text;
+  $("result").className = good ? "good" : "bad";
+}
+
+async function get(url) {
+  const response = await fetch(url, { headers: headers() });
+  if (response.status === 401) {
+    throw new Error("Open the address the server printed when it started, or press Check to give the token.");
+  }
+  if (!response.ok) throw new Error((await response.text()) || "The server answered " + response.status);
+  return response.json();
+}
+
+// Anything which needs the token. Returns the response, or null if it failed.
+async function send(method, url, body) {
+  if (!token) {
+    token = (prompt("Access token, as printed when the server started:") || "").trim();
+    if (!token) return null;
+    localStorage.setItem("token", token);
+  }
+  try {
+    const response = await fetch(url, {
+      method, headers: { ...headers(), "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (response.ok) return response;
+    if (response.status === 401) {
+      localStorage.removeItem("token");
+      token = null;
+      say("The access token was not accepted.");
+    } else {
+      say((await response.text()) || "The server answered " + response.status);
+    }
+  } catch (error) {
+    say("Cannot reach the server. " + error.message);
+  }
+  return null;
+}
+
+async function reload() {
+  try {
+    [blocks, flows, projects] = await Promise.all(
+      [get("/api/blocks"), get("/api/flows"), get("/api/projects")]);
+    $("problem").textContent = "";
+  } catch (error) {
+    $("problem").textContent = error.message;
+  }
+  const project = $("project").value;
+  $("project").replaceChildren(...projects.filter(p => !p.error)
+    .map(p => el("option", { value: p.name }, p.name)));
+  if (project) $("project").value = project;
+  $("flow").replaceChildren(el("option", { value: "" }, "New flow"),
+    ...flows.map(f => el("option", { value: f.name },
+      f.name + (f.saved ? "" : " (script library)") + (f.error ? " — has a mistake" : ""))));
+  $("flow").value = loaded ? loaded.name : "";
+  drawBlocks();
+  draw();
+}
+
+function drawBlocks() {
+  const wanted = $("search").value.trim().toLowerCase();
+  const shown = blocks.filter(b =>
+    `${b.name} ${b.title || ""} ${b.description || ""}`.toLowerCase().includes(wanted));
+  $("blocks").replaceChildren(...shown.map(b => {
+    const used = steps.some(s => s.task === b.name);
+    const item = el("li", { className: "card block", draggable: !b.error && !used },
+      el("div", { className: "row" }, el("strong", {}, b.title || b.name),
+         b.error ? null : el("button", { disabled: used, title: "Add to the flow",
+                                        onclick: () => insert(b.name, steps.length) }, "+")),
+      b.description ? el("div", { className: "soft" }, b.description) : null,
+      b.error ? el("div", { className: "bad path" }, b.error)
+              : el("div", { className: "soft" }, `files: ${b.uses_files}`));
+    item.ondragstart = e => e.dataTransfer.setData("text/plain", "block:" + b.name);
+    return item;
+  }));
+}
+
+function insert(task, at) {
+  if (!block(task) || steps.some(s => s.task === task)) return;
+  steps.splice(at, 0, { task });
+  edited();
+}
+function move(from, to) {
+  if (to < 0 || to >= steps.length) return;
+  steps.splice(to, 0, ...steps.splice(from, 1));
+  edited();
+}
+function edited() {
+  checks = {};
+  say("", true);
+  drawBlocks();
+  draw();
+}
+
+function dropped(event, at) {
+  event.preventDefault();
+  event.stopPropagation();
+  const [kind, value] = event.dataTransfer.getData("text/plain").split(":");
+  if (kind === "block") insert(value, at);
+  if (kind === "step") move(Number(value), Math.min(at, steps.length - 1));
+}
+
+function setting(step, key, label, placeholder, least) {
+  const input = el("input", { type: "number", min: least, value: step[key] ?? "", placeholder });
+  input.onchange = () => {
+    if (input.value === "") delete step[key];
+    else step[key] = Math.max(least, Math.floor(Number(input.value)));
+    edited();
+  };
+  return el("label", {}, label + " ", input);
+}
+
+function settings(step, b) {
+  const worksets = el("select", {},
+    el("option", { value: "" }, `as the task (${b.worksets.replace("_", " ")})`),
+    ...["open_all", "close_all", "last_viewed"].map(w => el("option", { value: w }, w.replace("_", " "))));
+  worksets.value = step.worksets || "";
+  worksets.onchange = () => {
+    if (worksets.value) step.worksets = worksets.value; else delete step.worksets;
+    edited();
+  };
+  const details = el("details", { className: "settings", open: open.has(step.task) },
+    el("summary", { className: "soft" }, "Settings"),
+    setting(step, "instances", "Revit instances", b.instances, 1),
+    setting(step, "instance_stagger_s", "Seconds between them", b.instance_stagger_s ?? "server's", 0),
+    setting(step, "per_file_s", "Seconds allowed per file", b.per_file_s, 1),
+    el("label", {}, "Worksets ", worksets));
+  details.ontoggle = () => details.open ? open.add(step.task) : open.delete(step.task);
+  return details;
+}
+
+// What a step reads from others, and whether they come before it.
+function reads(b, index) {
+  return (b?.needs_output_of || []).map(other => {
+    const at = steps.findIndex(s => s.task === other);
+    if (at >= 0 && at < index) return el("div", { className: "soft" }, `reads step ${at + 1}: ${title(other)}`);
+    return el("div", { className: at > index ? "bad" : "soft" }, at > index
+      ? `reads ${title(other)}, which must come before this step`
+      : `reads the last successful run of ${title(other)}`);
+  });
+}
+
+function stepCard(step, index) {
+  const b = block(step.task);
+  const check = checks[step.task];
+  const wrong = !b || b.error || check?.problems.length;
+  const run = el("input", { type: "checkbox", checked: !step.off });
+  run.onchange = () => { step.off = !run.checked; draw(); };
+  const card = el("div", { className: "card step" + (wrong ? " wrong" : "") + (step.off ? " off" : ""),
+                           draggable: true },
+    el("div", { className: "row" },
+       el("strong", {}, `${index + 1}. ${title(step.task)}`),
+       el("span", {},
+          el("button", { title: "Move up", disabled: index === 0, onclick: () => move(index, index - 1) }, "▲"),
+          el("button", { title: "Move down", disabled: index === steps.length - 1,
+                         onclick: () => move(index, index + 1) }, "▼"),
+          el("button", { title: "Remove",
+                         onclick: () => { steps.splice(index, 1); edited(); } }, "✕"))),
+    b ? el("div", { className: "soft" }, `files: ${b.uses_files}` +
+           (b.needs_values.length ? ` · values: ${b.needs_values.join(", ")}` : ""))
+      : el("div", { className: "bad" }, "There is no such task."),
+    ...reads(b, index),
+    el("label", { className: "soft" }, run, " run this step"),
+    b && !b.error ? settings(step, b) : null,
+    check?.files ? el("details", {}, el("summary", { className: "soft" }, check.files),
+        ...check.preview.map(file => el("div", { className: "soft path" }, file))) : null,
+    ...(check?.problems || []).map(problem => el("div", { className: "bad path" }, problem)));
+  card.ondragstart = e => e.dataTransfer.setData("text/plain", "step:" + index);
+  card.ondragover = e => e.preventDefault();
+  card.ondrop = e => dropped(e, index);
+  return el("li", {}, index ? el("div", { className: "link" }, "↓") : null, card);
+}
+
+function draw() {
+  $("steps").replaceChildren(...steps.map(stepCard));
+  const flow = flows.find(f => f.name === loaded?.name);
+  $("delete").disabled = !flow?.saved;
+  $("save").disabled = !steps.length;
+  $("run").disabled = !steps.length;
+  $("check").disabled = !steps.length;
+}
+
+async function check() {
+  const project = $("project").value;
+  if (!project) return say("Pick a project."), false;
+  const response = await send("POST", "/api/flow-check", { project, ...current() });
+  if (!response) return false;
+  checks = Object.fromEntries((await response.json()).map(c => [c.task, c]));
+  draw();
+  const wrong = Object.values(checks).filter(c => c.problems.length).length;
+  say(wrong ? `${wrong} of ${steps.length} steps cannot run on ${project}.` : `Ready to run on ${project}.`, !wrong);
+  return !wrong;
+}
+
+async function save() {
+  const name = $("name").value.trim();
+  if (!name) return say("Give the flow a name."), false;
+  const existing = flows.find(f => f.name === name);
+  if (existing?.saved && loaded?.name !== name && !confirm(`Replace the saved flow "${name}"?`)) return false;
+  if (!await send("PUT", `/api/flows/${encodeURIComponent(name)}`, current())) return false;
+  loaded = { name, steps: current().steps };
+  await reload();
+  say("Saved.", true);
+  return true;
+}
+
+async function run() {
+  const project = $("project").value;
+  if (!project) return say("Pick a project.");
+  const skip = steps.filter(s => s.off).map(s => s.task);
+  const going = steps.filter(s => !s.off).map(s => title(s.task));
+  if (!going.length) return say("Every step is switched off.");
+  if (changed() && !await save()) return;
+  const name = loaded.name;
+  if (!confirm(`Run "${name}" on "${project}"?\n\nSteps: ${going.join(" → ")}`)) return;
+  const url = `/api/projects/${encodeURIComponent(project)}/flows/${encodeURIComponent(name)}/run`;
+  if (await send("POST", url, { skip })) say("Queued. Follow it on the status page.", true);
+}
+
+async function remove() {
+  if (!loaded || !confirm(`Delete the flow "${loaded.name}"?`)) return;
+  if (!await send("DELETE", `/api/flows/${encodeURIComponent(loaded.name)}`)) return;
+  loaded = null;
+  steps = [];
+  $("name").value = "";
+  await reload();
+  edited();
+  say("Deleted.", true);
+}
+
+function load(name) {
+  const flow = flows.find(f => f.name === name);
+  loaded = flow ? { name: flow.name, steps: flow.steps.map(saved) } : null;
+  steps = flow ? flow.steps.map(s => ({ ...s })) : [];
+  $("name").value = flow ? flow.name : "";
+  open.clear();
+  edited();
+  if (flow?.error) say(flow.error);
+}
+
+$("flow").onchange = () => load($("flow").value);
+$("project").onchange = edited;
+$("search").oninput = drawBlocks;
+$("check").onclick = check;
+$("save").onclick = save;
+$("run").onclick = run;
+$("delete").onclick = remove;
+$("drop").ondragover = e => e.preventDefault();
+$("drop").ondrop = e => dropped(e, steps.length);
+reload();
+</script>
+</body>
+</html>

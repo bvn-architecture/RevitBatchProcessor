@@ -39,6 +39,8 @@ struct Config {
     tasks: Option<PathBuf>,
     /// Defaults to `_chains` in the library.
     chains: Option<PathBuf>,
+    /// Flows saved from the web page. Defaults to `flows` beside the projects folder.
+    flows: Option<PathBuf>,
     /// The most Revit instances a run may use at once. 1 if absent.
     max_instances: Option<u32>,
     /// Seconds between starting one instance and the next, unless a task says. 60 if absent.
@@ -52,6 +54,7 @@ impl Default for Config {
             batchrvt: PathBuf::new(),
             python: None,
             chains: None,
+            flows: None,
             max_instances: None,
             instance_stagger_s: None,
             viewer: false,
@@ -96,6 +99,7 @@ impl Config {
             &mut config.projects,
             &mut config.tasks,
             &mut config.chains,
+            &mut config.flows,
         ]
         .into_iter()
         .flatten()
@@ -133,6 +137,9 @@ async fn main() -> Result<()> {
         (Some(library), Some(projects)) => Some(Catalogue {
             tasks: config.tasks.unwrap_or_else(|| library.join("_tasks")),
             chains: config.chains.unwrap_or_else(|| library.join("_chains")),
+            flows: config
+                .flows
+                .unwrap_or_else(|| projects.with_file_name("flows")),
             library,
             projects,
             libraries: config.libraries,

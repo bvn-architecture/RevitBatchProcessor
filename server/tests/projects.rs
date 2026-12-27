@@ -118,6 +118,7 @@ fn open(folder: &Path, open_view: bool) -> Arc<Server> {
             projects: folder.join("projects"),
             tasks: folder.join("library/_tasks"),
             chains: folder.join("library/_chains"),
+            flows: folder.join("flows"),
             library: folder.join("library"),
             libraries: [(2026, vec![folder.join("shared")])].into(),
         }),
@@ -275,6 +276,7 @@ async fn a_newer_revit_gets_its_own_script_if_there_is_one() {
         projects: folder.path().join("projects"),
         tasks: folder.path().join("library/_tasks"),
         chains: folder.path().join("library/_chains"),
+        flows: folder.path().join("flows"),
         library: folder.path().join("library"),
         libraries: Default::default(),
     };
@@ -583,4 +585,105 @@ async fn a_request_which_takes_too_long_ends_the_session() {
     let message = ended["files"][0]["message"].as_str().unwrap();
     assert!(message.contains("request 1 did not finish"), "{message}");
     assert_eq!(ended["session"]["requests"][0]["state"], "not_finished");
+}
+
+async fn put(app: &Router, url: &str, body: Value) -> (StatusCode, Value) {
+    let mut call = Call::new("PUT", url);
+    call.body = Some(body);
+    call.send(app).await
+}
+
+#[tokio::test]
+async fn a_flow_is_saved_checked_and_run() {
+    let folder = setup();
+    write(
+        &folder.path().join("library/_tasks/reads.json"),
+        &json!({"title": "Reads", "uses_files": "models_ok", "needs_output_of": ["gather"],
+                "scripts": ["export/export.py"], "after": ["export/report.py"]})
+        .to_string(),
+    );
+    let server = open(folder.path(), false);
+    let app = router(server.clone());
+    tokio::spawn(server.clone().work());
+
+    let (_, blocks) = Call::new("GET", "/api/blocks").send(&app).await;
+    let reads = blocks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == "reads");
+    assert_eq!(reads.unwrap()["title"], "Reads");
+
+    // The library's chains are listed, and cannot be overwritten.
+    let steps = json!({"steps": [{"task": "gather", "per_file_s": 30}, {"task": "reads"}]});
+    let (status, _) = put(&app, "/api/flows/all", steps.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    for (name, body) in [
+        ("a.b", steps.clone()),
+        ("empty", json!({"steps": []})),
+        (
+            "twice",
+            json!({"steps": [{"task": "gather"}, {"task": "gather"}]}),
+        ),
+        ("unknown", json!({"steps": [{"task": "nope"}]})),
+    ] {
+        let url = format!("/api/flows/{name}");
+        assert_eq!(
+            put(&app, &url, body).await.0,
+            StatusCode::BAD_REQUEST,
+            "{name}"
+        );
+    }
+    let (status, said) = put(&app, "/api/flows/mine", steps).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{said}");
+    let (_, flows) = Call::new("GET", "/api/flows").send(&app).await;
+    let mine = flows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "mine");
+    assert_eq!(mine.unwrap()["saved"], true);
+    assert_eq!(mine.unwrap()["steps"][0]["per_file_s"], 30);
+
+    // In the wrong order, and alone without an earlier run.
+    let check = |steps: Value| json!({"project": "chained", "steps": steps});
+    let backwards = check(json!([{"task": "reads"}, {"task": "gather"}]));
+    let (_, result) = post(&app, "/api/flow-check", backwards).await;
+    assert!(
+        result[0]["problems"][0]
+            .as_str()
+            .unwrap()
+            .contains("before"),
+        "{result}"
+    );
+    assert_eq!(result[1]["problems"], json!([]));
+    assert_eq!(result[1]["files"], "1 files");
+    let alone = check(json!([{"task": "reads"}]));
+    let (_, result) = post(&app, "/api/flow-check", alone.clone()).await;
+    assert!(
+        result[0]["problems"][0]
+            .as_str()
+            .unwrap()
+            .contains("run it first"),
+        "{result}"
+    );
+
+    let url = "/api/projects/chained/flows/mine/run";
+    let (status, created) = post(&app, url, json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let last = finished(&app, created["ids"][1].as_str().unwrap()).await;
+    assert_eq!(last["state"], "succeeded", "{last}");
+    assert_eq!(last["chain"]["name"], "mine");
+    let (_, result) = post(&app, "/api/flow-check", alone).await;
+    assert_eq!(result[0]["problems"], json!([]), "{result}");
+
+    let url = "/api/flows/mine";
+    assert_eq!(
+        Call::new("DELETE", url).send(&app).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        Call::new("DELETE", url).send(&app).await.0,
+        StatusCode::NOT_FOUND
+    );
 }

@@ -96,6 +96,20 @@ files is `nothing_to_do`, and the chain carries on. Steps can be switched off wh
 it was switched off or the run is not a chain, of its last successful run on the project.
 Repeating a step ("Run again") runs that step alone.
 
+## Flow builder
+
+`/flows` on the web page puts tasks together as blocks, run from the top. Add them, order them,
+change a step's settings (instances, seconds between them, time limit, worksets), then **Check**
+against a project, **Save** and **Run**. Check reports missing file sets and values, scripts
+not found and steps in the wrong order, without opening Revit. A flow runs as a chain does, on
+any project, whatever tasks the project lists.
+
+Flows are saved in the `flows` folder beside the projects folder (`flows` in the settings), not
+in the library. The library's chains are shown too; change one and save it under another name.
+
+A task can tell the builder about itself: `title`, `description`, and `needs_output_of`, the
+tasks whose output its scripts read with `rbp.output_of`.
+
 ## Several Revit instances
 
 A task with `"instances": 4` has that many Revit instances take files from one queue, up to the
@@ -204,6 +218,11 @@ Send `Authorization: Bearer <token>`.
 | `GET /api/session` | The session which is queued or running |
 | `POST /api/session/run` | `{"script": "name.py", "keep_changes": false}` |
 | `POST /api/session/end` | End it |
+| `GET /api/blocks` | The task templates |
+| `GET /api/flows` | Saved flows and the library's chains |
+| `PUT`, `DELETE /api/flows/{name}` | Save or delete a flow: `{"steps": [{"task": "name"}]}` |
+| `POST /api/flow-check` | `{"project": "name", "steps": [...]}`: what would stop it |
+| `POST /api/projects/{project}/flows/{name}/run` | Run one; `{"skip": ["task"]}` leaves steps out |
 | `POST /api/runs/{id}/again` | Repeat a run; `{"failed_only": true}` for its unsuccessful files |
 
 ## Reporting progress from a script

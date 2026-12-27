@@ -73,7 +73,9 @@ one central file opened detached with worksets closed.
 | Send scripts to the server for a project | Done | Used from `vm.py` with Revit |
 | Reuse a Revit session for several files | Not started | |
 | Preview a run's files | Not started | |
+| Flow builder: put tasks together on the page, check, save and run | In progress | Automated tests; not yet used with Revit |
 | Create and edit projects in the page | Not started | |
+| Make a new block from a script | Not started | |
 
 ## Front end
 

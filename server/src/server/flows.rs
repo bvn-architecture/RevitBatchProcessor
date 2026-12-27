@@ -1,0 +1,339 @@
+//! Flows put together on the web page from task blocks: saving, checking and running them.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::extract::{Path as UrlPath, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use super::Server;
+use crate::project::{Flow, Step};
+use crate::provider;
+use crate::task::{FileSource, Task, Worksets};
+
+/// The most file names a check returns for a step.
+const PREVIEW: usize = 20;
+
+type Failure = (StatusCode, String);
+
+fn bad(error: impl std::fmt::Display) -> Failure {
+    (StatusCode::BAD_REQUEST, format!("{error:#}"))
+}
+
+fn internal(error: impl std::fmt::Display) -> Failure {
+    (StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}"))
+}
+
+/// A task as the builder shows it.
+#[derive(Serialize)]
+struct Block {
+    name: String,
+    error: Option<String>,
+    title: Option<String>,
+    description: Option<String>,
+    uses_files: Option<String>,
+    needs_values: Vec<String>,
+    needs_output_of: Vec<String>,
+    instances: u32,
+    instance_stagger_s: Option<u64>,
+    per_file_s: u64,
+    worksets: Worksets,
+}
+
+#[derive(Serialize)]
+struct FlowView {
+    name: String,
+    /// Saved on the page, so it can be changed there; the library's chains cannot.
+    saved: bool,
+    error: Option<String>,
+    steps: Vec<Step>,
+}
+
+#[derive(Serialize)]
+struct StepCheck {
+    task: String,
+    /// Why the flow cannot run.
+    problems: Vec<String>,
+    files: Option<String>,
+    /// The first few, where they are known before running.
+    preview: Vec<PathBuf>,
+}
+
+fn names_in(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .filter_map(|p| Some(p.file_stem()?.to_str()?.to_string()))
+        .collect();
+    names.sort();
+    names
+}
+
+/// A name which is safe as a file name.
+fn flow_name(name: &str) -> Result<(), Failure> {
+    let plain = !name.trim().is_empty()
+        && name.len() <= 60
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_- ".contains(c));
+    plain.then_some(()).ok_or_else(|| {
+        bad(format!(
+            "a flow's name has letters, digits, spaces, `_` and `-`: {name}"
+        ))
+    })
+}
+
+impl Server {
+    fn blocks(&self) -> Result<Vec<Block>, Failure> {
+        let catalogue = self.catalogue()?;
+        let block = |name: String| {
+            let loaded = catalogue.template(&name);
+            let error = loaded.as_ref().err().map(|e| format!("{e:#}"));
+            let t = loaded.ok();
+            Block {
+                error,
+                title: t.as_ref().and_then(|t| t.title.clone()),
+                description: t.as_ref().and_then(|t| t.description.clone()),
+                uses_files: t.as_ref().map(|t| t.uses_files.clone()),
+                needs_values: t.as_ref().map_or_else(Vec::new, |t| t.needs_values.clone()),
+                needs_output_of: t
+                    .as_ref()
+                    .map_or_else(Vec::new, |t| t.needs_output_of.clone()),
+                instances: t.as_ref().map_or(1, |t| t.instances),
+                instance_stagger_s: t.as_ref().and_then(|t| t.instance_stagger_s),
+                per_file_s: t.as_ref().map_or(0, |t| t.timeouts.per_file_s),
+                worksets: t.map_or_else(Default::default, |t| t.open.worksets),
+                name,
+            }
+        };
+        Ok(names_in(&catalogue.tasks).into_iter().map(block).collect())
+    }
+
+    /// The flow of this name: one saved on the page, else a chain of the library.
+    fn flow(&self, name: &str) -> Result<(Flow, bool), Failure> {
+        flow_name(name)?;
+        let catalogue = self.catalogue()?;
+        if catalogue.flows.join(format!("{name}.json")).is_file() {
+            return Ok((catalogue.flow(name).map_err(bad)?, true));
+        }
+        let chain = catalogue
+            .chain(name)
+            .map_err(|e| (StatusCode::NOT_FOUND, format!("{e:#}")))?;
+        Ok((chain.into(), false))
+    }
+
+    fn flows(&self) -> Result<Vec<FlowView>, Failure> {
+        let catalogue = self.catalogue()?;
+        let mut names = names_in(&catalogue.flows);
+        names.extend(names_in(&catalogue.chains));
+        names.sort();
+        names.dedup();
+        let view = |name: String| match self.flow(&name) {
+            Ok((flow, saved)) => FlowView {
+                name,
+                saved,
+                error: None,
+                steps: flow.steps,
+            },
+            Err((_, error)) => FlowView {
+                saved: catalogue.flows.join(format!("{name}.json")).is_file(),
+                name,
+                error: Some(error),
+                steps: Vec::new(),
+            },
+        };
+        Ok(names.into_iter().map(view).collect())
+    }
+
+    fn save_flow(&self, name: &str, flow: &Flow) -> Result<(), Failure> {
+        flow_name(name)?;
+        let catalogue = self.catalogue()?;
+        if catalogue.chains.join(format!("{name}.json")).is_file() {
+            return Err((
+                StatusCode::CONFLICT,
+                format!("the script library has a chain called {name}; use another name"),
+            ));
+        }
+        flow.check().map_err(bad)?;
+        for step in &flow.steps {
+            catalogue.template(&step.task).map_err(bad)?;
+        }
+        std::fs::create_dir_all(&catalogue.flows).map_err(internal)?;
+        let file = catalogue.flows.join(format!("{name}.json"));
+        let json = serde_json::to_vec_pretty(flow).map_err(internal)?;
+        std::fs::write(file, json).map_err(internal)
+    }
+
+    fn delete_flow(&self, name: &str) -> Result<(), Failure> {
+        flow_name(name)?;
+        let file = self.catalogue()?.flows.join(format!("{name}.json"));
+        std::fs::remove_file(file)
+            .map_err(|_| (StatusCode::NOT_FOUND, "no saved flow of that name".into()))
+    }
+
+    /// What would stop the flow on this project, step by step, without opening Revit.
+    async fn check_flow(&self, project: &str, flow: &Flow) -> Result<Vec<StepCheck>, Failure> {
+        flow.check().map_err(bad)?;
+        let catalogue = self.catalogue()?;
+        catalogue.project(project).map_err(bad)?;
+        let order: Vec<&str> = flow.steps.iter().map(|s| s.task.as_str()).collect();
+        let mut checks = Vec::new();
+        for (index, step) in flow.steps.iter().enumerate() {
+            let mut check = StepCheck {
+                task: step.task.clone(),
+                problems: Vec::new(),
+                files: None,
+                preview: Vec::new(),
+            };
+            let task = match catalogue.compose_step(project, step) {
+                Ok(task) => task,
+                Err(error) => {
+                    check.problems.push(format!("{error:#}"));
+                    checks.push(check);
+                    continue;
+                }
+            };
+            if let Err(error) = self.check(&task) {
+                check.problems.push(error);
+            }
+            let needed = catalogue
+                .template(&step.task)
+                .map(|t| t.needs_output_of)
+                .unwrap_or_default();
+            for other in needed {
+                match order.iter().position(|t| *t == other) {
+                    Some(at) if at < index => {}
+                    Some(_) => check.problems.push(format!("put {other} before this step")),
+                    // left out of the flow: an earlier successful run will do
+                    None => {
+                        let ran = task
+                            .context
+                            .as_ref()
+                            .is_some_and(|c| self.outputs(c).contains_key(&other));
+                        if !ran {
+                            check.problems.push(format!(
+                                "needs the output of {other}: add it before this step, or run it first"
+                            ));
+                        }
+                    }
+                }
+            }
+            self.preview(&task, &mut check).await;
+            checks.push(check);
+        }
+        Ok(checks)
+    }
+
+    async fn preview(&self, task: &Task, check: &mut StepCheck) {
+        if let FileSource::Script(script) = &task.files {
+            let name = script.file_name().unwrap_or_default().to_string_lossy();
+            check.files = Some(format!("chosen by {name} when the step runs"));
+            return;
+        }
+        match provider::resolve(&task.files, &self.settings.data_folder).await {
+            Ok(files) => {
+                let missing = files.iter().filter(|f| !f.is_file()).count();
+                if missing > 0 {
+                    check.problems.push(format!("{missing} files do not exist"));
+                }
+                check.files = Some(format!("{} files", files.len()));
+                check.preview = files.into_iter().take(PREVIEW).collect();
+            }
+            Err(error) => check.problems.push(format!("{error:#}")),
+        }
+    }
+
+    fn run_flow(&self, project: &str, name: &str, skip: &[String]) -> Result<Vec<String>, Failure> {
+        let (flow, _) = self.flow(name)?;
+        let steps = self
+            .catalogue()?
+            .compose_flow(project, &flow, skip)
+            .map_err(bad)?;
+        self.submit_all(steps, Some(name))
+    }
+}
+
+fn answer<T: Serialize>(result: Result<T, Failure>) -> Response {
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+fn done(result: Result<(), Failure>) -> Response {
+    match result {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn blocks(State(server): State<Arc<Server>>) -> Response {
+    answer(server.blocks())
+}
+
+async fn flows(State(server): State<Arc<Server>>) -> Response {
+    answer(server.flows())
+}
+
+async fn save(
+    State(server): State<Arc<Server>>,
+    UrlPath(name): UrlPath<String>,
+    Json(flow): Json<Flow>,
+) -> Response {
+    done(server.save_flow(&name, &flow))
+}
+
+async fn delete(State(server): State<Arc<Server>>, UrlPath(name): UrlPath<String>) -> Response {
+    done(server.delete_flow(&name))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Check {
+    project: String,
+    steps: Vec<Step>,
+}
+
+async fn check(State(server): State<Arc<Server>>, Json(body): Json<Check>) -> Response {
+    let flow = Flow { steps: body.steps };
+    answer(server.check_flow(&body.project, &flow).await)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Skip {
+    #[serde(default)]
+    skip: Vec<String>,
+}
+
+async fn run(
+    State(server): State<Arc<Server>>,
+    UrlPath((project, name)): UrlPath<(String, String)>,
+    Json(body): Json<Skip>,
+) -> Response {
+    match server.run_flow(&project, &name, &body.skip) {
+        Ok(ids) => (
+            StatusCode::CREATED,
+            Json(json!({ "id": ids[0], "ids": ids })),
+        )
+            .into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
+pub(super) fn routes() -> Router<Arc<Server>> {
+    Router::new()
+        .route("/blocks", get(blocks))
+        .route("/flows", get(flows))
+        .route("/flows/{name}", put(save).delete(delete))
+        .route("/flow-check", post(check))
+        .route("/projects/{project}/flows/{name}/run", post(run))
+}
