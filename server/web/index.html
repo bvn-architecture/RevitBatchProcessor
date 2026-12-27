@@ -23,7 +23,13 @@
   .running { color: var(--busy); }
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; margin: .25rem 0; }
   button { font: inherit; }
-  #console-text { max-height: 24rem; overflow: auto; }
+  #console-text { max-height: 32rem; overflow: auto; font: .8rem ui-monospace, Consolas, monospace; }
+  .log-head { display: block; width: 100%; text-align: left; border: 0; background: none; color: inherit; padding: .15rem 0; cursor: pointer; font: inherit; font-weight: 600; }
+  .log-head.bad { color: var(--bad); }
+  .log-body { border-left: 1px solid var(--line); margin-left: .35rem; padding-left: .7rem; }
+  .log-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .log-line.error { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+  .log-line.warning { color: var(--busy); }
   #problem { color: var(--bad); }
 </style>
 </head>
@@ -50,13 +56,16 @@
 <h2>Now running</h2>
 <div class="card" id="current">Loading…</div>
 <section id="console" hidden>
-  <div class="row"><h2 id="console-title"></h2><button id="console-close">Hide console</button></div>
-  <pre id="console-text" class="card" tabindex="0"></pre>
+  <div class="row"><h2 id="console-title"></h2><span><button id="console-errors">Next error</button> <button id="console-expand">Expand all</button>
+    <button id="console-collapse">Collapse all</button> <button id="console-close">Hide console</button></span></div>
+  <div id="console-note" class="soft"></div>
+  <div id="console-text" class="card" tabindex="0"></div>
 </section>
 <h2>Queued</h2>
 <ul id="queued"></ul>
 <h2>Recent</h2>
 <ul id="recent"></ul>
+<script src="/logview.js"></script>
 <script>
 "use strict";
 if (location.hash.length > 1) {
@@ -118,17 +127,17 @@ async function cancelRun(run) {
 }
 const cancelButton = run => el("button", { onclick: () => cancelRun(run) }, "Cancel");
 
-let watching = null;  // the console being shown: { id, index, next, finished }
-const CONSOLE_LIMIT = 400000;  // characters kept in the page
+let watching = null;  // the console being shown: { id, index, next, display }
 
 function consoleButton(run, file) {
   if (!file.log_folder) return null;
   return el("button", { onclick: () => showConsole(run, file) }, "Show console");
 }
 function showConsole(run, file) {
-  watching = { id: run.id, index: run.files.indexOf(file), next: null };
+  const box = document.getElementById("console-text");
+  watching = { id: run.id, index: run.files.indexOf(file), next: 0, display: new LogView.Display(box) };
   document.getElementById("console-title").textContent = "Console: " + fileName(file.path);
-  document.getElementById("console-text").textContent = "";
+  consoleNote("");
   document.getElementById("console").hidden = false;
   document.getElementById("console").scrollIntoView({ block: "nearest" });
   readConsole();
@@ -137,42 +146,47 @@ document.getElementById("console-close").onclick = () => {
   watching = null;
   document.getElementById("console").hidden = true;
 };
+document.getElementById("console-errors").onclick = () => watching && watching.display.nextError();
+document.getElementById("console-expand").onclick = () => watching && watching.display.all(true);
+document.getElementById("console-collapse").onclick = () => watching && watching.display.all(false);
 
 // Says why there is no output, so the box is never just blank.
 function consoleNote(text) {
-  watching.note = true;
-  document.getElementById("console-text").textContent = text;
+  document.getElementById("console-note").textContent = text;
 }
 
 let reading = false;
 async function readConsole() {
-  if (!watching || reading) return;
+  if (!watching || reading || watching.ended) return;
   reading = true;
   const target = watching;
   try {
-    const query = target.next === null ? "" : "?from=" + target.next;
-    const response = await fetch(`/api/runs/${target.id}/files/${target.index}/console${query}`,
-                                 { headers: headers() });
-    if (response.ok) {
-      const chunk = await response.json();
-      if (watching === target) {
-        const first = target.next === null;
-        target.next = chunk.next;
-        const box = document.getElementById("console-text");
-        // Keep following the end, unless the reader has scrolled up.
-        const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-        if (first) box.textContent = "";
-        if (first && !chunk.text) consoleNote(`The console log is empty (file ${target.index + 1} of run ${target.id}).`);
-        if (chunk.text) box.textContent = (target.note ? "" : box.textContent) + chunk.text;
-        if (chunk.text) target.note = false;
-        if (box.textContent.length > CONSOLE_LIMIT) box.textContent = box.textContent.slice(-CONSOLE_LIMIT);
-        if (atEnd) box.scrollTop = box.scrollHeight;
+    let more = true;
+    while (more && watching === target) {
+      const response = await fetch(`/api/runs/${target.id}/files/${target.index}/console?from=${target.next}`,
+                                   { headers: headers() });
+      if (!response.ok) {
+        consoleNote(`Could not read the console: the server answered ${response.status}.`);
+        break;
       }
-    } else if (watching === target && target.next === null) {
-      consoleNote(`Could not read the console: the server answered ${response.status}.`);
+      const chunk = await response.json();
+      if (watching !== target) break;
+      more = chunk.next > target.next;
+      target.next = chunk.next;
+      const box = document.getElementById("console-text");
+      // Keep following the end, unless the reader has scrolled up.
+      const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      target.display.parser.feed(chunk.text);
+      if (chunk.done) {
+        target.display.parser.finish();
+        target.ended = true;
+        more = false;
+      }
+      consoleNote(target.ended && !chunk.next ? `The console log is empty (file ${target.index + 1} of run ${target.id}).` : "");
+      if (atEnd) box.scrollTop = box.scrollHeight;
     }
   } catch (error) {
-    if (watching === target && target.next === null) consoleNote("Could not read the console: " + error.message);
+    consoleNote("Could not read the console: " + error.message);
   } finally {
     reading = false;
   }

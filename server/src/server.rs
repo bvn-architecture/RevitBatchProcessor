@@ -34,6 +34,7 @@ pub use session::{History, Request as SessionRequest, RequestState, SessionView}
 
 const PAGE: &str = include_str!("../web/index.html");
 const FLOW_PAGE: &str = include_str!("../web/flows.html");
+const LOG_VIEW: &str = include_str!("../web/logview.js");
 const RECENT_RUNS: usize = 20;
 /// The most console output returned by one request.
 const CONSOLE_CHUNK: u64 = 64 * 1024;
@@ -625,18 +626,28 @@ impl Server {
             .map(|e| RunView::of(id, e))
     }
 
+    /// Whether a run has stopped writing. `None` if there is no such run.
+    fn finished(&self, id: &str) -> Option<bool> {
+        let runs = self.runs.lock().unwrap();
+        Some(runs.get(id)?.report.state != RunState::Running)
+    }
+
     /// Console output of a file's last attempt. `None` if there is no such run or file.
     fn console(&self, id: &str, file: usize, from: Option<u64>) -> Option<Console> {
         let folder = {
             let runs = self.runs.lock().unwrap();
-            runs.get(id)?.report.files.get(file)?.log_folder.clone()
+            let run = runs.get(id)?;
+            let done = run.report.state != RunState::Running;
+            (run.report.files.get(file)?.log_folder.clone(), done)
         };
+        let (folder, done) = folder;
         let empty = Console {
             text: String::new(),
             next: 0,
+            done,
         };
         Some(folder.map_or(empty, |folder| {
-            read_console(&folder.join("stdout.log"), from)
+            read_console(&folder.join("stdout.log"), from, done)
         }))
     }
 
@@ -663,11 +674,13 @@ struct Console {
     text: String,
     /// Pass as `from` to get what has been written since.
     next: u64,
+    /// Nothing more will be added.
+    done: bool,
 }
 
 /// From `from`, or else the end of the log. Stops at the last complete line, so that
 /// a line or a character is never returned in halves.
-fn read_console(path: &Path, from: Option<u64>) -> Console {
+fn read_console(path: &Path, from: Option<u64>, done: bool) -> Console {
     let read = || -> std::io::Result<Console> {
         let mut file = std::fs::File::open(path)?;
         let length = file.metadata()?.len();
@@ -681,17 +694,21 @@ fn read_console(path: &Path, from: Option<u64>) -> Console {
         let end = match bytes.iter().rposition(|&b| b == b'\n') {
             Some(last) => last + 1,
             None if bytes.len() as u64 == CONSOLE_CHUNK => bytes.len(),
+            // nothing will complete the last line of a log which was cut off
+            None if done => bytes.len(),
             None => 0,
         };
         Ok(Console {
             text: String::from_utf8_lossy(&bytes[..end]).into_owned(),
             next: start + end as u64,
+            done: done && start + end as u64 == length,
         })
     };
     // The log may not exist yet.
     read().unwrap_or(Console {
         text: String::new(),
         next: from.unwrap_or(0),
+        done,
     })
 }
 
@@ -755,6 +772,7 @@ pub fn router(server: Arc<Server>) -> Router {
     Router::new()
         .route("/", get(page))
         .route("/flows", get(flow_page))
+        .route("/logview.js", get(log_view))
         .nest("/api", api)
         .layer(middleware::from_fn_with_state(server.clone(), local_only))
         .with_state(server)
@@ -801,6 +819,13 @@ async fn authorise(State(server): State<Arc<Server>>, request: Request, next: Ne
 fn html(page: &'static str) -> impl IntoResponse {
     let policy = "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'";
     ([(header::CONTENT_SECURITY_POLICY, policy)], Html(page))
+}
+
+async fn log_view() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        LOG_VIEW,
+    )
 }
 
 async fn page() -> impl IntoResponse {
@@ -870,11 +895,11 @@ async fn after_console(
     UrlPath(id): UrlPath<String>,
     Query(query): Query<ConsoleQuery>,
 ) -> Response {
-    if server.view(&id).is_none() {
+    let Some(done) = server.finished(&id) else {
         return StatusCode::NOT_FOUND.into_response();
-    }
+    };
     let log = server.run_folder(&id).join("work").join(runner::AFTER_LOG);
-    Json(read_console(&log, query.from)).into_response()
+    Json(read_console(&log, query.from, done)).into_response()
 }
 
 /// Output of a file list script.
@@ -883,11 +908,11 @@ async fn list_console(
     UrlPath(id): UrlPath<String>,
     Query(query): Query<ConsoleQuery>,
 ) -> Response {
-    if server.view(&id).is_none() {
+    let Some(done) = server.finished(&id) else {
         return StatusCode::NOT_FOUND.into_response();
-    }
+    };
     let log = server.run_folder(&id).join("work").join(runner::LIST_LOG);
-    Json(read_console(&log, query.from)).into_response()
+    Json(read_console(&log, query.from, done)).into_response()
 }
 
 async fn projects(State(server): State<Arc<Server>>) -> Response {
@@ -950,4 +975,22 @@ async fn again(
 
 async fn cancel(State(server): State<Arc<Server>>, UrlPath(id): UrlPath<String>) -> StatusCode {
     server.cancel(&id)
+}
+
+#[cfg(test)]
+mod console_tests {
+    use super::read_console;
+
+    #[test]
+    fn the_cut_off_last_line_is_returned_once_nothing_will_complete_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = folder.path().join("stdout.log");
+        std::fs::write(&log, "one\ntw").unwrap();
+
+        let running = read_console(&log, Some(0), false);
+        assert_eq!((running.text.as_str(), running.done), ("one\n", false));
+
+        let finished = read_console(&log, Some(running.next), true);
+        assert_eq!((finished.text.as_str(), finished.done), ("tw", true));
+    }
 }

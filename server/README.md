@@ -123,6 +123,11 @@ values a step can set, e.g. a folder:
 }
 ```
 
+**The console** shows a log in sections which open and close: start up, one per file (with the
+scripts and dialog boxes inside), and shut down. Errors are marked, their sections open, and
+**Next error** steps through them. A log cut off by a crash, or still being written, is shown
+as far as it goes. The rules are in `web/logview.js`.
+
 ## Several Revit instances
 
 A task with `"instances": 4` has that many Revit instances take files from one queue, up to the
