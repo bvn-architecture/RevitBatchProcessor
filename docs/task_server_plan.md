@@ -142,4 +142,8 @@ Revit 2026 in viewer mode, sample repo branch `net8DuHast`.
 | `export` | Failed, nothing written. IFC: duHast's exporter settings stop at Revit 2024, and building the error message fails too. NWC: no Navisworks exporter installed, and no `NWCS` views in the model |
 | `family` | Server side worked: six families, then the combining step. Data is missing: duHast expects `int` element ids and gets `Int64`, so the category and line pattern reports are empty and shared parameters incomplete |
 
-Each file waited about 60 s after Revit had exited, for processes left behind.
+Each file waited about 60 s after Revit had exited, for processes left behind. The server
+now stops them after 5 s if no Revit is running.
+
+The duHast faults (`Int64` ids, the IFC error message) are fixed on branch
+`fix-int64-element-ids` of the sample repo; not yet run with Revit.

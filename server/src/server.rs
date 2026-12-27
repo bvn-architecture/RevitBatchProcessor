@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
+use crate::host;
 use crate::report::{FileReport, FileState, Report, RunState};
 use crate::runner::{self, RunnerConfig};
 use crate::task::{FileSource, Task};
@@ -435,27 +436,8 @@ struct Host {
 
 async fn host() -> Json<Host> {
     Json(Host {
-        revit_processes: count_revit_processes().await,
+        revit_processes: host::count_revit_processes().await,
     })
-}
-
-#[cfg(windows)]
-async fn count_revit_processes() -> Option<usize> {
-    let output = tokio::process::Command::new("tasklist")
-        .args(["/FI", "IMAGENAME eq Revit.exe", "/FO", "CSV", "/NH"])
-        .output()
-        .await
-        .ok()?;
-    let listed = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter(|line| line.starts_with("\"Revit.exe\""))
-        .count();
-    output.status.success().then_some(listed)
-}
-
-#[cfg(not(windows))]
-async fn count_revit_processes() -> Option<usize> {
-    None
 }
 
 async fn submit(State(server): State<Arc<Server>>, Json(task): Json<Task>) -> Response {

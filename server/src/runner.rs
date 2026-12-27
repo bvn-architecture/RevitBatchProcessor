@@ -15,6 +15,7 @@ use serde_json::json;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use crate::host;
 use crate::progress::Tail;
 use crate::provider;
 use crate::report::{Activity, FileReport, FileState, Report, RunState, ScriptPosition};
@@ -23,6 +24,9 @@ use crate::task::{OpenMode, Task, Then};
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 /// How long processes left behind by BatchRvt may run before they are stopped.
 const LEFTOVER_GRACE: Duration = Duration::from_secs(60);
+/// They are stopped this soon if no Revit is running, as then there is nothing to wait for.
+const LEFTOVER_SETTLE: Duration = Duration::from_secs(5);
+const REVIT_CHECK_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Read by `revit_process.py` and passed on to `Revit.exe`.
 pub const REVIT_ARGUMENTS_VARIABLE: &str = "BATCHRVT__REVIT_ARGUMENTS";
@@ -421,6 +425,7 @@ async fn monitor(
     let mut started = false;
     let mut outcome: Option<Attempt> = None;
     let mut batchrvt_gone: Option<Instant> = None;
+    let mut revit_checked: Option<Instant> = None;
 
     loop {
         // Check for exit before reading, so the last events cannot be missed.
@@ -429,7 +434,15 @@ async fn monitor(
         // started by Revit can outlive it by a long time.
         if !exited && child.inner_mut().try_wait()?.is_some() {
             let since = *batchrvt_gone.get_or_insert_with(Instant::now);
-            if since.elapsed() >= LEFTOVER_GRACE {
+            let check_due = since.elapsed() >= LEFTOVER_SETTLE
+                && revit_checked.is_none_or(|at| at.elapsed() >= REVIT_CHECK_INTERVAL);
+            let revit_running = if check_due {
+                revit_checked = Some(Instant::now());
+                host::count_revit_processes().await
+            } else {
+                None
+            };
+            if stop_leftovers(since.elapsed(), revit_running) {
                 child.start_kill()?;
                 child.wait().await?;
                 exited = true;
@@ -530,6 +543,12 @@ async fn monitor(
     }
 }
 
+/// Whether to stop what BatchRvt left behind, `since` it exited. `revit_running` counts
+/// every Revit on the machine, or is `None` if that was not looked up or cannot be told.
+fn stop_leftovers(since: Duration, revit_running: Option<usize>) -> bool {
+    since >= LEFTOVER_GRACE || (since >= LEFTOVER_SETTLE && revit_running == Some(0))
+}
+
 /// Every complete line so far. A line still being written is left for the next poll.
 fn read_events(path: &Path) -> Result<Vec<Event>> {
     let bytes = match std::fs::read(path) {
@@ -543,4 +562,20 @@ fn read_events(path: &Path) -> Result<Vec<Event>> {
         .lines()
         .filter_map(|line| serde_json::from_str(line.trim_start_matches('\u{feff}')).ok())
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leftovers_get_the_full_wait_only_while_revit_runs() {
+        let after = |s, revit| stop_leftovers(Duration::from_secs(s), revit);
+        assert!(!after(4, Some(0)));
+        assert!(after(5, Some(0)));
+        assert!(!after(59, Some(1)));
+        assert!(!after(59, None));
+        assert!(after(60, Some(1)));
+        assert!(after(60, None));
+    }
 }
