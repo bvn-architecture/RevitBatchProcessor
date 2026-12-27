@@ -1,6 +1,6 @@
 # Task server features
 
-Status of the Rust task server in [`server/`](../server/README.md), as of 26 December 2026.
+Status of the Rust task server in [`server/`](../server/README.md), as of 27 December 2026.
 The remaining steps are in [the plan](task_server_plan.md).
 The server is an addition: the existing RBP GUI and command line stay as they are.
 
@@ -71,7 +71,7 @@ one central file opened detached with worksets closed.
 | First test script for Windows | Done | `server/first-test/` |
 | Fake `BatchRvt` and automated tests | Done | `cargo test` in `server/` |
 | Automated Windows build and tests | Not started | |
-| Start and stop the server from another computer | In progress | Scheduled task and `server/remote/`; not yet started through it |
+| Start and stop the server from another computer | Done | Scheduled task and `server/remote/`; a run with Revit seen through it |
 | Installer and start at logon | In progress | `setup-task.ps1 -AtLogon` registers it; no installer |
 | User documentation | In progress | `server/README.md` |
 
