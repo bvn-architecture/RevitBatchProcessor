@@ -406,8 +406,8 @@ fn list_into(folder: &Path, prefix: &str, names: &mut Vec<String>) -> std::io::R
     Ok(())
 }
 
-/// The files of a project's file sets which a session can open, relative to its root. A set
-/// chosen by a script is left out, as only running it would tell.
+/// Files a session can open, relative to the project's root: those of its file sets, and those
+/// earlier runs have worked on, as a set chosen by a script can only be known from them.
 async fn list_files(
     State(server): State<Arc<Server>>,
     UrlPath(project): UrlPath<String>,
@@ -416,23 +416,25 @@ async fn list_files(
         let project = catalogue
             .project(&project)
             .map_err(|e| (StatusCode::NOT_FOUND, format!("{e:#}")))?;
-        let mut names = BTreeSet::new();
+        let mut files: Vec<PathBuf> = Vec::new();
         for set in project.files.values() {
-            let files = match set {
-                FileSet::List(files) => files.iter().map(|f| project.root.join(f)).collect(),
+            match set {
+                FileSet::List(listed) => files.extend(listed.iter().map(|f| project.root.join(f))),
                 // a folder which cannot be read has nothing to offer
-                FileSet::Folder { path, recursive } => {
-                    folder_files(&project.root.join(path), *recursive).unwrap_or_default()
-                }
-                FileSet::Script(_) => continue,
-            };
-            for file in files {
-                let inside = file.strip_prefix(&project.root).ok();
-                if let Some(inside) = inside.filter(|_| file.is_file()) {
-                    names.insert(inside.to_string_lossy().into_owned());
-                }
+                FileSet::Folder { path, recursive } => files
+                    .extend(folder_files(&project.root.join(path), *recursive).unwrap_or_default()),
+                FileSet::Script(_) => {}
             }
         }
+        for entry in server.runs.lock().unwrap().values() {
+            files.extend(entry.report.files.iter().map(|f| f.path.clone()));
+        }
+        let names: BTreeSet<String> = files
+            .iter()
+            .filter(|file| file.is_file())
+            .filter_map(|file| file.strip_prefix(&project.root).ok())
+            .map(|inside| inside.to_string_lossy().into_owned())
+            .collect();
         Ok(names)
     });
     match listed {

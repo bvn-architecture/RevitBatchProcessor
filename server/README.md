@@ -280,7 +280,7 @@ and run code on the Revit machine.
 | `PUT`, `GET`, `DELETE /api/projects/{project}/scripts/{path}.py` | Send, read or remove a script |
 | `GET /api/projects/{project}/scripts` | List the scripts sent for a project |
 | `POST /api/projects/{project}/session` | Start a live session: `{"file": "relative.rvt"}`, optionally `open`, `idle_minutes`, `request_seconds` |
-| `GET /api/projects/{project}/files` | The files of its file sets, not those chosen by a script |
+| `GET /api/projects/{project}/files` | Files of its file sets, and those earlier runs worked on |
 | `GET /api/session` | The session which is queued or running |
 | `POST /api/session/run` | `{"script": "name.py", "keep_changes": false}` |
 | `POST /api/session/end` | End it |

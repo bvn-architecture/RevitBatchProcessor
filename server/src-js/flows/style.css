@@ -14,6 +14,8 @@
 /* Blocks and steps are rows, marked like the recent runs: a line in front */
 .flows-page .card { border: 0; border-top: 1px solid var(--line); border-left: 3px solid transparent;
                     border-radius: 0; padding: .5rem .6rem; }
+/* apart, so that one row's line does not run into the next */
+.flows-page .card { margin-bottom: .6rem; }
 .flows-page .block { display: flex; align-items: flex-start; gap: .5rem; cursor: grab; }
 .flows-page .block details { flex: 1; min-width: 0; }
 .flows-page .block details .soft { overflow-wrap: anywhere; }
