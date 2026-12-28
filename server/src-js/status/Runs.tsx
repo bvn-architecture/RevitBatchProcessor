@@ -4,7 +4,7 @@ import { confirmed } from "../ui/dialog";
 import type { Act } from "./actions";
 import { elapsed, fileName, words } from "./format";
 import { read } from "../ui/api";
-import { duration, FINE, ordered, outcome, parts, unsuccessfulFiles, when } from "./summary";
+import { duration, ordered, outcome, parts, unsuccessfulFiles, when } from "./summary";
 import type { FileReport, Request, Run } from "./types";
 
 export type ShowConsole = (run: Run, log: FileReport | "list" | "after") => void;
@@ -122,7 +122,8 @@ export function RequestRow({ request, project }: { request: Request; project: st
 }
 
 function Again({ run, act }: { run: Run; act: Act }) {
-  const failed = run.files.filter((f) => !FINE.includes(f.state)).length;
+  // as the server chooses them: everything which did not succeed
+  const failed = run.files.filter((f) => f.state !== "succeeded").length;
   const ask = async (text: string, failed_only: boolean) => {
     const { task } = parts(run);
     const blocks = await read<{ name: string; changes_models?: boolean }[]>("/api/blocks").catch(() => []);
