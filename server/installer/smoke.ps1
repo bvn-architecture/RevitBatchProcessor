@@ -22,15 +22,18 @@ try {
         throw "Setup ended with $($done.ExitCode)"
     }
 
-    $said = Join-Path $env:TEMP "rbp-launcher.log"
-    $launcher = Start-Process powershell.exe -PassThru -RedirectStandardOutput $said -RedirectStandardError "$said.err" `
-        -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$app\RbpTaskServer.ps1`" -NoBrowser"
+    $said = Join-Path $env:TEMP "rbp-server.log"
+    $launcher = Start-Process "$app\rbp-server.exe" -ArgumentList "--installed --no-browser" -PassThru `
+        -RedirectStandardOutput $said -RedirectStandardError "$said.err"
     $about = $null
     foreach ($i in 1..60) {
         Start-Sleep -Milliseconds 500
         # watching needs no token
         try { $about = Invoke-RestMethod "http://127.0.0.1:8740/api/about"; break } catch { $fault = "$_" }
-        if ($launcher.HasExited) { throw "The launcher ended with $($launcher.ExitCode)" }
+        if ($launcher.HasExited) {
+            Get-Content $said, "$said.err" -ErrorAction SilentlyContinue
+            throw "The server ended with $($launcher.ExitCode)"
+        }
     }
     if ($null -eq $about) {
         Get-Content $said, "$said.err" -ErrorAction SilentlyContinue
@@ -42,9 +45,12 @@ try {
     $token = (Get-Content "$dataHome\data\token" -Raw).Trim()
     Invoke-RestMethod "http://127.0.0.1:8740/api/blocks" -Headers @{ Authorization = "Bearer $token" } | Out-Null
 
-    Get-Process rbp-server | Stop-Process -Force
+    # Setup must not replace a server which is running
+    $again = Start-Process $Setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+    if ($again.ExitCode -eq 0) { throw "Setup ran over a running server" }
+
+    Stop-Process -Id $launcher.Id -Force
     $launcher.WaitForExit(15000) | Out-Null
-    if (-not $launcher.HasExited) { $launcher.Kill() }
 
     $gone = Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait -PassThru
     if ($gone.ExitCode -ne 0) { throw "Uninstall ended with $($gone.ExitCode)" }

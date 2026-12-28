@@ -1,11 +1,13 @@
 //! The task server.
 
 use std::collections::BTreeMap;
+use std::io::{ErrorKind, IsTerminal};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
+use rbp_server::installed;
 use rbp_server::project::Catalogue;
 use rbp_server::runner::RunnerConfig;
 use rbp_server::server::{router, Server, Settings};
@@ -14,7 +16,8 @@ use serde::Deserialize;
 const USAGE: &str = "usage: rbp-server --batchrvt <path to BatchRvt.exe> --scripts <folder> \
 [--scripts <folder>...] [--wrapper <task_wrapper.py>] [--data <folder>] [--listen <ip:port>] \
 [--viewer] [--allow-commands] [--python <ipy.exe>]
-   or: rbp-server --config <server.json>";
+   or: rbp-server --config <server.json>
+   or: rbp-server --installed [--no-browser]";
 
 /// The server's settings, from a file or from the command line. Relative paths in the file
 /// start in its folder.
@@ -122,8 +125,7 @@ impl Config {
         Ok(config)
     }
 
-    fn from_args() -> Result<Self> {
-        let mut args = std::env::args().skip(1);
+    fn from_args(mut args: impl Iterator<Item = String>) -> Result<Self> {
         let mut config = Config::default();
         while let Some(arg) = args.next() {
             let mut value = || args.next().context(USAGE);
@@ -146,7 +148,26 @@ impl Config {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let config = Config::from_args()?;
+    let mut args = std::env::args().skip(1).peekable();
+    if args.next_if(|arg| arg == "--installed").is_none() {
+        return serve(Config::from_args(args)?, false).await;
+    }
+    let browser = args.next_if(|arg| arg == "--no-browser").is_none();
+    let run = async {
+        let settings = installed::settings_file(&|variable| std::env::var_os(variable))?;
+        serve(Config::load(&settings)?, browser).await
+    };
+    let result = run.await;
+    if let (Err(error), true) = (&result, browser && std::io::stdin().is_terminal()) {
+        // otherwise the window closes and takes the reason with it
+        eprintln!("{error:#}\n\nPress Enter to close.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    result
+}
+
+/// Runs the server until Ctrl-C. `browser` opens its page once it listens.
+async fn serve(config: Config, browser: bool) -> Result<()> {
     ensure!(!config.batchrvt.as_os_str().is_empty(), USAGE);
     let catalogue = match (config.library, config.projects) {
         (Some(library), Some(projects)) => Some(Catalogue {
@@ -189,9 +210,16 @@ async fn main() -> Result<()> {
     }
 
     // Bind first: a second server on the same port must not touch the first one's runs.
-    let listener = tokio::net::TcpListener::bind(config.listen)
-        .await
-        .with_context(|| format!("cannot listen on {}", config.listen))?;
+    let listener = match tokio::net::TcpListener::bind(config.listen).await {
+        // the shortcut used a second time: show the server which is already there
+        Err(error) if browser && error.kind() == ErrorKind::AddrInUse => {
+            println!("A server is already listening on {}.", config.listen);
+            let token = std::fs::read_to_string(config.data.join("token")).unwrap_or_default();
+            open_page(config.listen.port(), token.trim());
+            return Ok(());
+        }
+        bound => bound.with_context(|| format!("cannot listen on {}", config.listen))?,
+    };
     std::fs::create_dir_all(&config.data)?;
     let token = load_token(&config.data.join("token"))?;
     let runner_places = runner.max_instances;
@@ -220,6 +248,10 @@ async fn main() -> Result<()> {
     if !address.ip().is_loopback() {
         println!("WARNING: there is no TLS, so the token crosses the network unencrypted.");
     }
+    println!("Closing this window stops the server.");
+    if browser {
+        open_page(address.port(), &token);
+    }
     axum::serve(
         listener,
         router(server.clone()).into_make_service_with_connect_info::<SocketAddr>(),
@@ -231,6 +263,17 @@ async fn main() -> Result<()> {
     server.shut_down();
     worker.await?;
     Ok(())
+}
+
+/// Opens the page in the user's browser, signed in if the token is known.
+fn open_page(port: u16, token: &str) {
+    let mut address = format!("http://localhost:{port}/");
+    if !token.is_empty() {
+        address = format!("{address}#{token}");
+    }
+    if let Err(error) = open::that_detached(&address) {
+        println!("Open {address} in a browser: {error}");
+    }
 }
 
 /// How many Revit instances may work at once: a core is left for everything else.

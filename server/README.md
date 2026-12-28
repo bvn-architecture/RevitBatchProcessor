@@ -413,21 +413,9 @@ cargo test
 
 ## Code signing policy
 
-**Releases are not signed yet.** The plan is to sign them through the SignPath Foundation's programme for open
-source projects. Once the project has been accepted, this section will carry their credit:
-"Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org)".
-
-**What is signed:** only `rbp-server.exe` and the installer built from this repository, by the
-[installer workflow](../.github/workflows/task_server_installer.yml). Revit Batch Processor and Revit are not
-part of the installer and are not signed by this project.
-
-**Team roles**
-
-- Committers and reviewers: [@jchristel](https://github.com/jchristel)
-- Approvers, who approve each release for signing: [@jchristel](https://github.com/jchristel)
-
-Changes from anyone else are reviewed before they are merged.
+**Releases are not signed.** Windows or an antivirus program may warn about a new release, or block it. Each
+release is built from this repository by the [installer workflow](../.github/workflows/task_server_installer.yml),
+and its page shows the file's SHA-256.
 
 **Privacy:** This program will not transfer any information to other networked systems unless specifically
 requested by the user or the person installing or operating it. The server answers the browsers and tools which

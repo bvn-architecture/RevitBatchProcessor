@@ -14,9 +14,8 @@
 #endif
 #define AppName "RBP Task Server"
 #define HomeFolder "{localappdata}\RbpTaskServer"
-#define PowerShell "{sys}\WindowsPowerShell\v1.0\powershell.exe"
-; in single quotes, so that the doubled quotes reach the sections below as they are
-#define Launch '-NoProfile -ExecutionPolicy Bypass -File ""{app}\RbpTaskServer.ps1""'
+; the shortcuts start the program itself: no script, no shell
+#define Exe "{app}\rbp-server.exe"
 
 [Setup]
 ; never reused: it is how Windows knows an upgrade from a second copy
@@ -47,22 +46,25 @@ Name: "atlogon"; Description: "Start the task server when I log on"; Flags: unch
 [Files]
 Source: "..\target\release\rbp-server.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\scripts\*.py"; DestDir: "{app}\scripts"; Flags: ignoreversion
-Source: "RbpTaskServer.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "README-INSTALL.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+; the launcher script of 0.1.0
+Type: files; Name: "{app}\RbpTaskServer.ps1"
+
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{#PowerShell}"; Parameters: "{#Launch}"; WorkingDir: "{app}"; IconFilename: "{app}\rbp-server.exe"
+Name: "{group}\{#AppName}"; Filename: "{#Exe}"; Parameters: "--installed"; WorkingDir: "{app}"
 Name: "{group}\{#AppName} settings and data"; Filename: "{#HomeFolder}"
 Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{#PowerShell}"; Parameters: "{#Launch}"; WorkingDir: "{app}"; IconFilename: "{app}\rbp-server.exe"; Tasks: desktopicon
-Name: "{userstartup}\{#AppName}"; Filename: "{#PowerShell}"; Parameters: "{#Launch} -NoBrowser"; WorkingDir: "{app}"; IconFilename: "{app}\rbp-server.exe"; Flags: runminimized; Tasks: atlogon
+Name: "{autodesktop}\{#AppName}"; Filename: "{#Exe}"; Parameters: "--installed"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userstartup}\{#AppName}"; Filename: "{#Exe}"; Parameters: "--installed --no-browser"; WorkingDir: "{app}"; Flags: runminimized; Tasks: atlogon
 
 [Dirs]
 Name: "{#HomeFolder}"; Flags: uninsneveruninstall
 
 [Run]
-Filename: "{#PowerShell}"; Parameters: "{#Launch}"; WorkingDir: "{app}"; Description: "Start the task server now"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "{#Exe}"; Parameters: "--installed"; WorkingDir: "{app}"; Description: "Start the task server now"; Flags: postinstall nowait skipifsilent unchecked
 
 [Code]
 var
@@ -85,15 +87,23 @@ begin
   Result := (PageID = LibraryPage.ID) and FileExists(ExpandConstant('{#HomeFolder}\server.json'));
 end;
 
-{ Whether the installed server is running. One run from somewhere else does not count. }
+{ Whether the installed server is running. One run from somewhere else does not count.
+  Windows lets no one write to a program while it runs. }
 function ServerIsRunning(): Boolean;
 var
-  Code: Integer;
+  Exe: String;
+  Stream: TFileStream;
 begin
-  Result := Exec(ExpandConstant('{#PowerShell}'),
-    '-NoProfile -Command "if (Get-Process rbp-server -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq ''' +
-    ExpandConstant('{app}\rbp-server.exe') + ''' }) { exit 3 }"', '', SW_HIDE, ewWaitUntilTerminated, Code)
-    and (Code = 3);
+  Result := False;
+  Exe := ExpandConstant('{#Exe}');
+  if not FileExists(Exe) then
+    Exit;
+  try
+    Stream := TFileStream.Create(Exe, fmOpenReadWrite or fmShareDenyNone);
+    Stream.Free;
+  except
+    Result := True;
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

@@ -3,6 +3,7 @@
 pub mod cloud;
 pub mod context;
 pub mod host;
+pub mod installed;
 pub mod network;
 pub mod progress;
 pub mod project;
