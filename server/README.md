@@ -336,7 +336,8 @@ As started, the server can be reached from its own machine only. To let others o
 asked about `rbp-server.exe` earlier and the question was dismissed, it may have left a rule which blocks it, and a
 blocking rule wins: remove it under *Inbound Rules*.
 
-Anyone who can reach the port can watch runs and read logs without signing in; running and changing things needs
+With `"open_view": true` in the settings file, as the installer writes it, anyone who can reach the port can watch
+runs and read logs without signing in; running and changing things needs
 the token. The traffic is plain HTTP, so the token can be read on the way: use it on a network you trust, and never
 forward the port to the internet.
 

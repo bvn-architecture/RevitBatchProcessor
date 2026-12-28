@@ -33,6 +33,8 @@ function New-Settings {
         batchrvt = $batchrvt
         viewer   = $false
         listen   = "127.0.0.1:8740"
+        # watching needs no token, also from the local network once listen allows it
+        open_view = $true
         data     = "data"
         library  = $library
         projects = "projects"

@@ -22,15 +22,20 @@ try {
         throw "Setup ended with $($done.ExitCode)"
     }
 
-    $launcher = Start-Process powershell.exe -PassThru -ArgumentList `
-        "-NoProfile -ExecutionPolicy Bypass -File `"$app\RbpTaskServer.ps1`" -NoBrowser"
+    $said = Join-Path $env:TEMP "rbp-launcher.log"
+    $launcher = Start-Process powershell.exe -PassThru -RedirectStandardOutput $said -RedirectStandardError "$said.err" `
+        -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$app\RbpTaskServer.ps1`" -NoBrowser"
     $about = $null
     foreach ($i in 1..60) {
         Start-Sleep -Milliseconds 500
-        try { $about = Invoke-RestMethod "http://127.0.0.1:8740/api/about"; break } catch {}
+        # watching needs no token
+        try { $about = Invoke-RestMethod "http://127.0.0.1:8740/api/about"; break } catch { $fault = "$_" }
         if ($launcher.HasExited) { throw "The launcher ended with $($launcher.ExitCode)" }
     }
-    if ($null -eq $about) { throw "The server did not answer" }
+    if ($null -eq $about) {
+        Get-Content $said, "$said.err" -ErrorAction SilentlyContinue
+        throw "The server did not answer: $fault"
+    }
     foreach ($page in "/", "/flows", "/app.js") {
         Invoke-WebRequest "http://127.0.0.1:8740$page" -UseBasicParsing | Out-Null
     }
