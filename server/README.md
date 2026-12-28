@@ -3,7 +3,8 @@
 Runs Revit Batch Processor tasks, one `BatchRvt.exe` process per Revit file.
 The existing GUI and command line are unaffected.
 
-**Status:** early. One end-to-end run has worked: Revit 2026.1 in viewer mode with RBP v1.13.0-beta.
+**Status:** new. Tried with Revit 2026.1 in viewer mode and RBP v1.13.0-beta. What has and has not been tried is in
+[the features list](../docs/task_server_features.md).
 
 ## Installing
 
@@ -18,31 +19,10 @@ attaches it to a release. The rest of this file also covers running the server f
   (Revit 2025.5 or 2026.5 and later); for earlier updates use v1.13.0-beta.
   A mismatch shows as *External Tool Failure* for `BatchRvtAddin`.
 - One copy of the RBP add-in: not both a per-user and an all-users install.
+- Without a Revit licence, viewer mode (`"viewer": true`) needs an RBP whose `Scripts\revit_process.py` reads
+  `BATCHRVT__REVIT_ARGUMENTS`, as this repository's does.
 - As few other add-ins as possible, especially Python ones. In testing, scripts failed with a
   syntax error in `encodings\__init__.py` until RevitPythonShell was turned off.
-
-## First test (Windows)
-
-With RBP and [Rust](https://rustup.rs) installed, from this folder:
-
-```
-powershell -ExecutionPolicy Bypass -File first-test\run-first-test.ps1 -Model C:\models\test.rvt -UpdateRbp
-```
-
-It builds the server, starts it, submits `progress_demo.py` for your model and opens the front end.
-`-UpdateRbp` copies the updated `revit_process.py` into the RBP install, keeping a `.bak`.
-It is only needed for viewer mode. Add `-Licensed` on a machine with a licence.
-
-## Step 1 tests
-
-Checks the server against real Revit, driven from another computer: `step1/connect.ps1` on the
-Revit machine, then `step1/run_tests.py` on the other one. See the
-[plan](../docs/task_server_plan.md).
-
-## Step 2 tests
-
-Real scripts from SampleCodeRevitBatchProcessor, with `step2/connect.ps1` and
-`step2/run_tests.py`. See the [plan](../docs/task_server_plan.md#step-2-real-scripts).
 
 ## Projects and tasks
 
@@ -410,7 +390,7 @@ that changes a model can apply the change twice.
 
 ## Not supported yet
 
-Dynamo scripts, cloud models, scripts before a task, notifications, parallel sessions, scheduling.
+Dynamo scripts, notifications and scheduled runs.
 
 ## Front end
 

@@ -37,10 +37,11 @@ def get_element_id_as_int(element_id):
     # WorksetId.IntegerValue is likely returning 0 for some workset (Workset1 it appears), and 0 is falsy in Python - so the condition fails and falls through to the elif and then the raise
     # The fix is to use is not None:
 
-    if getattr(element_id, "IntegerValue", None) is not None:
+    # Value first: where both exist (2024, 2025), IntegerValue cannot hold a large id. WorksetId has only IntegerValue.
+    if getattr(element_id, "Value", None) is not None:
+        return int(element_id.Value)
+    elif getattr(element_id, "IntegerValue", None) is not None:
         return element_id.IntegerValue
-    elif getattr(element_id, "Value", None) is not None:
-        return int(element_id.Value) # Value is a Int64, so we convert to int for consistency with previous IntegerValue output. This should be safe...
     else:
         raise ValueError("Element id property: {} does not have an IntegerValue or Value attribute.".format(type(element_id)))
     

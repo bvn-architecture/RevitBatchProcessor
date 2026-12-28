@@ -26,7 +26,7 @@ $dataFolder = Resolve-Setting $(if ($config.data) { $config.data } else { "rbp-d
 if ($config.viewer) {
     $installed = Join-Path (Split-Path -Parent (Resolve-Setting $config.batchrvt)) "Scripts\revit_process.py"
     if (-not (Select-String -Path $installed -Pattern "BATCHRVT__REVIT_ARGUMENTS" -Quiet)) {
-        throw "Run first-test\run-first-test.ps1 with -UpdateRbp once, so RBP can start viewer mode."
+        throw "This RBP cannot start viewer mode: copy BatchRvtUtil\Scripts\revit_process.py of this repository over its Scripts\revit_process.py."
     }
 }
 

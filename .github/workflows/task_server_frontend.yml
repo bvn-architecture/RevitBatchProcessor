@@ -4,10 +4,10 @@ name: Task server front end
 
 on:
   push:
-    branches: [ "master", "task-server" ]
+    branches: [ "master" ]
     paths: [ "server/**", ".github/workflows/task_server_frontend.yml" ]
   pull_request:
-    branches: [ "master", "task-server" ]
+    branches: [ "master" ]
     paths: [ "server/**", ".github/workflows/task_server_frontend.yml" ]
 
 jobs:

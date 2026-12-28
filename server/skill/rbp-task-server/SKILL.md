@@ -70,7 +70,7 @@ writes are **not** undone.
    `/api/runs/{id}/files/0/console?from=<its console_from>`
 5. `POST /api/session/end`. An open session holds up other runs of the project.
 
-Scripts are IronPython 2.7 inside Revit. `import rbp` gives `rbp.value("name", default)`,
+Scripts inside Revit are IronPython 2.7 or 3.4, depending on the RBP add-in: write them to run on both. `import rbp` gives `rbp.value("name", default)`,
 `rbp.output_folder`, `rbp.project_root` and `rbp.output_of("task")`. Use these, not fixed
 paths. Print `label: 3 of 12` to show progress.
 

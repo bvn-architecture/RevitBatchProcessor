@@ -1,7 +1,6 @@
 # Task server features
 
-Status of the Rust task server in [`server/`](../server/README.md), as of 27 December 2026.
-The remaining steps are in [the plan](task_server_plan.md).
+Status of the Rust task server in [`server/`](../server/README.md), as of 28 December 2026.
 The server is an addition: the existing RBP GUI and command line stay as they are.
 
 | Status | Meaning |
@@ -10,8 +9,7 @@ The server is an addition: the existing RBP GUI and command line stay as they ar
 | **In progress** | Built but not yet proven on Windows with Revit, or only partly built. |
 | **Not started** | No code yet. |
 
-First run with Revit: 26 December 2026, Revit 2026.1 in viewer mode, RBP v1.13.0-beta,
-one central file opened detached with worksets closed.
+Tried with Revit 2026.1 in viewer mode and RBP v1.13.0-beta.
 
 ## Tasks and files
 
@@ -39,7 +37,7 @@ one central file opened detached with worksets closed.
 | Report saved for each run | Done | |
 | Notify on failure (command or webhook) | Not started | |
 | Scripts after a task, outside Revit (`after`) | Done | Family report combining seen with Revit, using IronPython |
-| Scripts before a task | Not started | |
+| Scripts before a task, outside Revit (`before`) | In progress | Automated tests only, with a stand-in for Python. `after` can be set to run always, with each file's result |
 | Extra search folders for scripts (`python_path`) | Done | For shared libraries such as duHast (seen with Revit) |
 
 ## Server
@@ -72,7 +70,7 @@ one central file opened detached with worksets closed.
 | Live session: keep a model open and run test scripts against it | Done | Seen with Revit: rollback, keeping changes, reloading edited modules |
 | Send scripts to the server for a project | Done | Used from `vm.py` with Revit |
 | Reuse a Revit session for several files | Not started | |
-| Preview a run's files | Not started | |
+| The files listed before a run | Done | Where they are known before running |
 | Flow builder: put tasks together on the page, check, save and run | Done | Saved, checked and run on the VM through the API; the page itself only in a simulated browser |
 | Flow builder: blocks framed by where their scripts run (in Revit, outside, both) | Done | |
 | Gather block: list files for later steps of a flow | Done | Flow run with Revit: gather families, then the report |
@@ -101,7 +99,6 @@ one central file opened detached with worksets closed.
 | Feature | Status | Notes |
 |---|---|---|
 | Revit 2026 in viewer mode (no licence) | Done | `--viewer`; needs the updated `revit_process.py` |
-| First test script for Windows | Done | `server/first-test/` |
 | Fake `BatchRvt` and automated tests | Done | `cargo test` in `server/` |
 | Automated Windows build and tests | Not started | |
 | Start and stop the server from another computer | Done | Scheduled task and `server/remote/`; a run with Revit seen through it |
@@ -112,5 +109,5 @@ one central file opened detached with worksets closed.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Cloud models (BIM 360 / ACC) | Not started | |
+| Cloud models in file lists | In progress | Passed to RBP as they are, with a gather block for list files; not run against a cloud model |
 | Dynamo scripts | Not started | |

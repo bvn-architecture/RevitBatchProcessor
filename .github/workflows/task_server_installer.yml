@@ -6,8 +6,6 @@ on:
   push:
     # path filters are not applied to tags
     tags: [ "task-server-*" ]
-    branches: [ "task-server" ]
-    paths: [ "server/installer/**", ".github/workflows/task_server_installer.yml" ]
   # offered once this file is on the default branch
   workflow_dispatch:
 
