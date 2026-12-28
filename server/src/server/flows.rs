@@ -284,9 +284,13 @@ impl Server {
             Ok(files) => {
                 let missing = files.iter().filter(|f| !f.is_file()).count();
                 if missing > 0 {
-                    check.problems.push(format!("{missing} files do not exist"));
+                    check.problems.push(match missing {
+                        1 => "1 file does not exist".to_string(),
+                        _ => format!("{missing} files do not exist"),
+                    });
                 }
-                check.files = Some(format!("{} files", files.len()));
+                let plural = if files.len() == 1 { "" } else { "s" };
+                check.files = Some(format!("{} file{plural}", files.len()));
                 check.preview = files.into_iter().take(PREVIEW).collect();
             }
             Err(error) => check.problems.push(format!("{error:#}")),

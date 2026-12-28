@@ -660,7 +660,7 @@ async fn a_flow_is_saved_checked_and_run() {
         "{result}"
     );
     assert_eq!(result[1]["problems"], json!([]));
-    assert_eq!(result[1]["files"], "1 files");
+    assert_eq!(result[1]["files"], "1 file");
     let alone = check(json!([{"task": "reads"}]));
     let (_, result) = post(&app, "/api/flow-check", alone.clone()).await;
     assert!(
