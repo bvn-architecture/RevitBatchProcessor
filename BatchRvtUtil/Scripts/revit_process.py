@@ -37,6 +37,10 @@ def StartRevitProcess(revitVersion, initEnvironmentVariables):
     psi.WorkingDirectory = RevitVersion.GetRevitExecutableFolderPath(revitVersion)
     initEnvironmentVariables(psi.EnvironmentVariables)
     psi.EnvironmentVariables["RVT_ORIGIN"] = "RBP"
+    # Opt-in extra command line for Revit, e.g. "/viewer" on a machine without a licence.
+    revitArguments = System.Environment.GetEnvironmentVariable("BATCHRVT__REVIT_ARGUMENTS")
+    if not str.IsNullOrWhiteSpace(revitArguments):
+        psi.Arguments = revitArguments
     revitProcess = System.Diagnostics.Process.Start(psi)
     return revitProcess
 
