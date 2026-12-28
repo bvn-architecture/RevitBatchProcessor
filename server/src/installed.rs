@@ -141,7 +141,7 @@ mod tests {
         assert_eq!(written["library"], json!(library));
         assert_eq!(
             written["libraries"]["2026"][0],
-            json!(root.path().join("sample/src"))
+            json!(root.path().join("sample").join("src"))
         );
         assert!(written.get("python").is_none());
 
