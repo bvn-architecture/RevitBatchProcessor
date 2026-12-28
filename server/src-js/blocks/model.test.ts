@@ -10,6 +10,7 @@ const WHOLE: TaskFile = {
   settings: [{ name: "level", label: "Level", default: "1" }],
   needs_values: ["prefix", "code"],
   needs_output_of: ["gather"],
+  changes_models: true,
   scripts: ["block/walls.py"],
   after: [],
   open: { worksets: "open_all", audit: true, mode: "detach" },

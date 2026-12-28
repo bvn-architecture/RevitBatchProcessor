@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { get, hasToken, projectUrl } from "../ui/api";
 import { confirmed } from "../ui/dialog";
@@ -11,6 +11,8 @@ interface Props {
   run: Run; // the queued or running run of the session
   act: Act;
   started: () => void; // a script was sent to the session
+  console: ReactNode; // the session's log, if it is open
+  showLog: (() => void) | null;
 }
 
 /** The scripts of the session's project. Only those who can run scripts may list them. */
@@ -19,8 +21,11 @@ function useScripts(project: string): string[] {
   useEffect(() => {
     const read = async () => {
       if (!hasToken()) return;
-      const response = await get(`${projectUrl(project)}/scripts`).catch(() => null);
-      if (response?.ok) setScripts((await response.json()) as string[]);
+      const lists = await Promise.all([`${projectUrl(project)}/scripts`, "/api/library/scripts"].map(async (url) => {
+        const response = await get(url).catch(() => null);
+        return response?.ok ? ((await response.json()) as string[]) : [];
+      }));
+      setScripts([...new Set(lists.flat())]);
     };
     void read();
     const timer = setInterval(read, 5000);
@@ -29,7 +34,7 @@ function useScripts(project: string): string[] {
   return scripts;
 }
 
-export function Session({ run, act, started }: Props) {
+export function Session({ run, act, started, console, showLog }: Props) {
   const info = run.session!;
   const [script, setScript] = useState("");
   const [keep, setKeep] = useState(false);
@@ -95,7 +100,21 @@ export function Session({ run, act, started }: Props) {
         </label>{" "}
         <span role="status" className="good">{sent}</span>
       </p>
-      <ul>{[...info.requests].reverse().map((r) => <RequestRow key={r.number} request={r} project={info.project} />)}</ul>
+      {!console && showLog && <button onClick={showLog}>Show console of the session</button>}
+      {/* under the form, so that what a script printed is beside where it was run from */}
+      {console}
+      <ul>
+        {info.requests.slice(-1).map((r) => <RequestRow key={r.number} request={r} project={info.project} />)}
+      </ul>
+      {info.requests.length > 1 && (
+        <details>
+          <summary className="soft">{info.requests.length - 1} earlier</summary>
+          <ul>
+            {info.requests.slice(0, -1).reverse()
+              .map((r) => <RequestRow key={r.number} request={r} project={info.project} />)}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }

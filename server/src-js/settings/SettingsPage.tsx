@@ -113,7 +113,10 @@ export function SettingsPage() {
     if (!editing) return;
     const name = editing.name ?? newName.trim();
     const wrong = !name ? "Give the project a name." : mistake(editing.form);
-    if (wrong) return setResult({ text: wrong, good: false });
+    if (wrong) {
+      openAll(true); // what is wrong may be in a closed section
+      return setResult({ text: wrong, good: false });
+    }
     const body = { project: toProject(editing.form), ...(editing.revision ? { revision: editing.revision } : {}) };
     const sent = await send("PUT", `${projectUrl(name)}/settings`, body);
     if (!sent) return;
@@ -132,7 +135,7 @@ export function SettingsPage() {
     <div className="page editor-page">
       <Header title="Project settings" />
       <p className="bad" role="alert">{problem}</p>
-      <div className="columns">
+      <main className="columns">
         <nav>
           <h2>Projects</h2>
           <ul>
@@ -156,8 +159,8 @@ export function SettingsPage() {
               <ul className="problems bad">{editing.problems.map((p) => <li key={p} className="path">{p}</li>)}</ul>
             )}
             <div className="bar">
-              <button type="button" onClick={() => openAll(true)}>Expand all</button>
-              <button type="button" onClick={() => openAll(false)}>Collapse all</button>
+              <button type="button" className="link" onClick={() => openAll(true)}>Expand all</button>
+              <button type="button" className="link" onClick={() => openAll(false)}>Collapse all</button>
             </div>
             <div key={shown}>
               <ProjectSection form={editing.form} change={change} />
@@ -173,7 +176,7 @@ export function SettingsPage() {
             </div>
           </form>
         )}
-      </div>
+      </main>
     </div>
   );
 }

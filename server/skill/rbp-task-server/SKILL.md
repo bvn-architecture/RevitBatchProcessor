@@ -38,7 +38,7 @@ Bodies are JSON with `Content-Type: application/json`, except a script, which is
 | `GET /api/runs/{id}/files/{n}/console` | A file's log, `n` from 0; `list/console` and `after/console` for the other scripts |
 | `GET /api/projects` | Projects, their tasks, and what is wrong with any |
 | `GET /api/projects/{project}/files` | Files a live session can open |
-| `GET /api/blocks`, `GET /api/flows` | What can be put in a flow, and the saved flows and chains |
+| `GET /api/blocks`, `GET /api/flows` | What can be put in a flow (`changes_models` marks tasks which save or move files), and the saved flows and chains |
 
 A run is over when its `state` is neither `queued` nor `running`. Only `succeeded` means every
 file worked. Runs take minutes to hours: check every 30 seconds or less often.

@@ -1,5 +1,5 @@
 import { CommitInput } from "./CommitInput";
-import { type Block, type Check, earlier, filesText, frame, gatherer, RUNS, type Step } from "./model";
+import { type Block, type Check, earlier, filesText, frame, gatherer, RUNS, type Step, whereText } from "./model";
 
 interface Props {
   step: Step;
@@ -88,7 +88,7 @@ export function StepCard(props: Props) {
 
   return (
     <li>
-      <div className={"card step" + frame(block) + (wrong ? " wrong" : "") + (step.off ? " off" : "")}
+      <div className={"line step" + frame(block) + (wrong ? " wrong" : "") + (step.off ? " off" : "")}
            title={block?.runs ? "Runs " + RUNS[block.runs] : undefined} draggable
            onDragStart={(e) => e.dataTransfer.setData("text/plain", "step:" + index)}
            onDragOver={(e) => e.preventDefault()}
@@ -97,12 +97,13 @@ export function StepCard(props: Props) {
           <strong>{index + 1}. {title(step.task)}</strong>
           <span className="controls">
             <label className="soft">
-              <input type="checkbox" checked={!step.off} onChange={(e) => props.toggle(!e.target.checked)} /> run
+              <input type="checkbox" checked={!step.off} aria-label={`Run ${title(step.task)} this time`}
+                     onChange={(e) => props.toggle(!e.target.checked)} /> run this time
             </label>
-            <button title="Move up" disabled={index === 0} onClick={() => props.move(index - 1)}>▲</button>
-            <button title="Move down" disabled={index === steps.length - 1}
+            <button title="Move up" aria-label={`Move ${title(step.task)} up`} disabled={index === 0} onClick={() => props.move(index - 1)}>▲</button>
+            <button title="Move down" aria-label={`Move ${title(step.task)} down`} disabled={index === steps.length - 1}
                     onClick={() => props.move(index + 1)}>▼</button>
-            <button title="Remove" onClick={props.remove}>✕</button>
+            <button title="Remove" aria-label={`Remove ${title(step.task)}`} onClick={props.remove}>✕</button>
           </span>
         </div>
         {block ? (
@@ -110,6 +111,7 @@ export function StepCard(props: Props) {
             {block.provides_files || from < 0 ? filesText(block)
               : `files: the ${block.uses_files} gathered by step ${from + 1}`}
             {block.needs_values.length ? ` · values: ${block.needs_values.join(", ")}` : ""}
+            {` · ${whereText(block)}`}
           </div>
         ) : <div className="bad">There is no such task.</div>}
         {!!block?.settings.length && (

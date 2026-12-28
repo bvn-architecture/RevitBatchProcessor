@@ -49,6 +49,7 @@ export interface Status {
 
 export interface Task {
   name: string;
+  title?: string | null;
   files: string;
   scripts: string[];
   error?: string | null;
@@ -67,4 +68,12 @@ export interface Project {
   error?: string | null;
   tasks: Task[];
   chains: Chain[];
+}
+
+/** A flow saved on the Flows page. */
+export interface SavedFlow {
+  name: string;
+  saved: boolean;
+  error?: string | null;
+  steps: { task: string }[];
 }

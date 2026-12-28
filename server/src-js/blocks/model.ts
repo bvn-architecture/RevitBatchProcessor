@@ -15,6 +15,7 @@ export interface TaskFile {
   settings?: Setting[];
   needs_values?: string[];
   needs_output_of?: string[];
+  changes_models?: boolean;
   scripts: string[];
   after?: string[];
   open?: { worksets?: string; [other: string]: unknown };
@@ -39,6 +40,7 @@ export interface Form {
   /** Separated by commas. */
   needsValues: string;
   needsOutputOf: string[];
+  changesModels: boolean;
   worksets: string;
   instances: string;
   perFile: string;
@@ -60,6 +62,7 @@ export const toForm = (task: TaskFile, source: Source | null): Form => ({
   settings: (task.settings ?? []).map((s) => ({ ...s })),
   needsValues: (task.needs_values ?? []).join(", "),
   needsOutputOf: [...(task.needs_output_of ?? [])],
+  changesModels: !!task.changes_models,
   worksets: task.open?.worksets ?? "close_all",
   instances: String(task.instances ?? 1),
   perFile: String(task.timeouts?.per_file_s ?? 1800),
@@ -81,6 +84,7 @@ export function toTask(form: Form, kept: TaskFile): TaskFile {
     settings: form.settings.map((s) => ({ ...s, name: s.name.trim(), label: s.label.trim() || s.name.trim() })),
     needs_values: form.needsValues.split(",").map((v) => v.trim()).filter((v) => !!v),
     needs_output_of: form.needsOutputOf,
+    changes_models: form.changesModels,
     open: { ...kept.open, worksets: form.worksets },
     timeouts: { ...kept.timeouts, per_file_s: Number(form.perFile) },
     instances: Number(form.instances),

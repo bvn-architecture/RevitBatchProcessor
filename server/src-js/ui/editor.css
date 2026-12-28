@@ -1,5 +1,4 @@
 /* A page which edits one thing of a list: the list on the left, sections to open on the right. */
-.editor-page { max-width: 62rem; }
 .editor-page h2 { margin: 0 0 .5rem; }
 .editor-page .columns { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
 .editor-page .columns > nav { flex: 1 1 11rem; }
@@ -22,7 +21,8 @@
 .editor-page .warn { color: var(--bad); cursor: help; }
 .editor-page .hint { font-size: .85rem; margin: .25rem 0 .6rem; }
 .editor-page .row { justify-content: flex-start; flex-wrap: wrap; align-items: center; margin: .35rem 0; }
-.editor-page .entry { border-left: 3px solid var(--line); padding-left: .7rem; margin-bottom: .8rem; }
+/* the parts of a form have no colour to tell, so their front line shows the grouping */
+.editor-page .entry { border-left-color: var(--line); }
 .editor-page .wide { flex: 1 1 16rem; display: flex; flex-direction: column; }
 .editor-page .wide input, .editor-page .wide select, .editor-page textarea { width: 100%; box-sizing: border-box; }
 .editor-page textarea { font: .85rem var(--mono); }

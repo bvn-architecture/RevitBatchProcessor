@@ -47,7 +47,8 @@ export async function send(
 ): Promise<Sent | null> {
   if (!hasToken()) {
     const token = (await ask({
-      title: "Access token", body: "It is printed when the server starts. This browser keeps it.",
+      title: "Access token",
+      body: "Ask whoever runs the server. It is in the file \"token\" in the server's data folder, and in the address the server prints when it starts. This browser keeps it.",
       field: { label: "Token", type: "password" }, confirm: "Use it",
     }))?.trim();
     if (!token) return null;

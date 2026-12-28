@@ -127,8 +127,10 @@ any project, whatever tasks the project lists.
 Flows are saved in the `flows` folder beside the projects folder (`flows` in the settings), not
 in the library. The library's chains are shown too; change one and save it under another name.
 
-A task can tell the builder about itself: `title`, `description`, and `needs_output_of`, the
-tasks whose output its scripts read with `rbp.output_of`.
+A task can tell the builder about itself: `title`, `description`, `needs_output_of` (the tasks
+whose output its scripts read with `rbp.output_of`) and `changes_models`, set if it saves,
+synchronises or moves files. Running anything checks it first, then says for each step how many
+files it works on and whether models change.
 
 **Gathering files.** A task with `"provides_files": "families"` has one script which lists files
 with `rbp.set_files`, outside Revit. In a flow or chain, later steps with

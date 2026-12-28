@@ -1,28 +1,33 @@
 import { useState } from "react";
 
 import { projectUrl, read } from "../ui/api";
-import { ask, confirmed, tell } from "../ui/dialog";
+import { ask, tell } from "../ui/dialog";
 import type { Act } from "./actions";
-import type { Chain, Project, Task } from "./types";
+import { mayRun } from "../ui/runQuestion";
+import type { Chain, Project, SavedFlow, Task } from "./types";
 
 interface Props {
   project: Project;
   busy: string[]; // names of the runs queued or running
   act: Act;
+  flows: SavedFlow[];
+  inSession: boolean;
 }
 
 function TaskRow({ project, task, busy, act }: Props & { task: Task }) {
+  const title = task.title || task.name;
   const run = async () => {
-    const warning = busy.includes(`${project.name}: ${task.name}`) ? "It is ALREADY queued or running.\n\n" : "";
-    const body = `${warning}Files: ${task.files}\nScripts: ${task.scripts.join(", ")}`;
-    if (await confirmed({ title: `Run "${task.name}" on "${project.name}"?`, body, confirm: "Run" })) {
-      void act(`${projectUrl(project.name)}/tasks/${encodeURIComponent(task.name)}/run`);
-    }
+    const warning = busy.includes(`${project.name}: ${task.name}`) ? "It is ALREADY queued or running." : "";
+    const plan = {
+      project: project.name, steps: [{ task: task.name }], title: `Run "${title}" on "${project.name}"?`,
+      confirm: "Run", warning, name: () => title,
+    };
+    if (await mayRun(plan)) void act(`${projectUrl(project.name)}/tasks/${encodeURIComponent(task.name)}/run`);
   };
   return (
-    <li>
+    <li className="line">
       <div className="row">
-        <span>{task.name}</span>
+        <span>{title}</span>
         {task.error ? <span className="error">error</span> : <button onClick={run}>Run</button>}
       </div>
       {task.error && <pre className="error">{task.error}</pre>}
@@ -37,14 +42,16 @@ function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
     const steps = chain.tasks.filter((_, i) => !skipped.includes(i));
     if (!steps.length) return tell("Every step is switched off.");
     const running = steps.some((name) => busy.includes(`${project.name}: ${name}`));
-    const warning = running ? "Some of it is ALREADY queued or running.\n\n" : "";
-    const body = `${warning}Steps: ${steps.join(" → ")}`;
-    if (await confirmed({ title: `Run "${chain.name}" on "${project.name}"?`, body, confirm: "Run chain" })) {
+    const plan = {
+      project: project.name, steps: steps.map((task) => ({ task })), title: `Run "${chain.name}" on "${project.name}"?`,
+      confirm: "Run chain", warning: running ? "Some of it is ALREADY queued or running." : "",
+    };
+    if (await mayRun(plan)) {
       void act(`${projectUrl(project.name)}/chains/${encodeURIComponent(chain.name)}/run`, { skip });
     }
   };
   return (
-    <li>
+    <li className="line">
       <div className="row">
         <span>Chain: {chain.name}</span>
         {chain.error ? <span className="error">error</span> : <button onClick={run}>Run chain</button>}
@@ -66,6 +73,25 @@ function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
   );
 }
 
+function FlowRow({ project, flow, act }: Props & { flow: SavedFlow }) {
+  const run = async () => {
+    const plan = {
+      project: project.name, steps: flow.steps, title: `Run "${flow.name}" on "${project.name}"?`, confirm: "Run flow",
+    };
+    if (await mayRun(plan)) {
+      void act(`${projectUrl(project.name)}/flows/${encodeURIComponent(flow.name)}/run`, { skip: [] });
+    }
+  };
+  return (
+    <li className="line">
+      <div className="row">
+        <span>Flow: <a href={`/flows?flow=${encodeURIComponent(flow.name)}&project=${encodeURIComponent(project.name)}`}>{flow.name}</a></span>
+        {flow.error ? <span className="error">error</span> : <button onClick={run}>Run flow</button>}
+      </div>
+    </li>
+  );
+}
+
 export function ProjectRow(props: Props & { open: boolean }) {
   const { project, act } = props;
   const startSession = async () => {
@@ -79,20 +105,24 @@ export function ProjectRow(props: Props & { open: boolean }) {
     if (file) void act(`${projectUrl(project.name)}/session`, { file });
   };
   return (
-    <li>
+    <li className="line">
       <details open={props.open}>
         <summary>
           <strong>{project.name}</strong> {project.error && <span className="error">error</span>}
         </summary>
         <div className="soft path">{project.root ? `Revit ${project.revit_version} · ${project.root}` : ""}</div>
         <div className="bar">
-          {!project.error && <button onClick={startSession}>Live session…</button>}
+          {!project.error && (
+            <button disabled={props.inSession} title={props.inSession ? "A session is open already" : undefined}
+                    onClick={startSession}>Live session…</button>
+          )}
           <a href={`/settings?project=${encodeURIComponent(project.name)}`}>Settings</a>
         </div>
         {project.error && <pre className="error">{project.error}</pre>}
         <ul>
           {project.tasks.map((task) => <TaskRow key={task.name} {...props} task={task} />)}
           {project.chains.map((chain) => <ChainRow key={"chain " + chain.name} {...props} chain={chain} />)}
+          {!project.error && props.flows.map((flow) => <FlowRow key={"flow " + flow.name} {...props} flow={flow} />)}
         </ul>
       </details>
     </li>

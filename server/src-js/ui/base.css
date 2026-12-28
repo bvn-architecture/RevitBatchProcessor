@@ -1,7 +1,14 @@
 /* What both pages share. A page's own style.css holds only its layout and what the other page
    does not have, scoped by the page's class. */
 body { font: 15px/1.5 system-ui, sans-serif; margin: 8px; }
-.page { margin: 0 auto; padding: 1.5rem; }
+.page { max-width: 76rem; margin: 0 auto; padding: 1.5rem; }
+::placeholder { color: var(--soft); opacity: 1; }
+button.link { border: 0; background: none; padding: 0 .25rem; color: var(--busy); text-decoration: underline; }
+@media (pointer: coarse) {
+  button, select, input:not([type=checkbox]) { min-height: 2.75rem; min-width: 2.75rem; }
+  input[type=checkbox] { width: 1.35rem; height: 1.35rem; vertical-align: middle; }
+  summary { padding-block: .5rem; }
+}
 h1 { font-size: 1.3rem; }
 h2 { font-size: 1rem; }
 button, input, select, textarea { font: inherit; }
@@ -39,5 +46,9 @@ summary { cursor: pointer; }
 .bar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .75rem 0; }
 .soft { color: var(--soft); }
 .path { overflow-wrap: anywhere; }
+/* One row of a list: a line above, one in front which a page may colour, and apart from the next,
+   so that one row's colour does not run into another's. */
+.line { border-top: 1px solid var(--line); border-left: 3px solid transparent; margin-bottom: .6rem;
+        padding: .5rem .6rem; }
 .bad { color: var(--bad); }
 .good { color: var(--good); }

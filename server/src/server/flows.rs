@@ -45,6 +45,7 @@ struct Block {
     runs: Option<Runs>,
     /// Made on the web page, so it can be changed there.
     made: bool,
+    changes_models: bool,
     settings: Vec<Setting>,
     instances: u32,
     instance_stagger_s: Option<u64>,
@@ -76,6 +77,7 @@ struct FlowView {
 #[derive(Serialize)]
 struct StepCheck {
     task: String,
+    changes_models: bool,
     /// Why the flow cannot run.
     problems: Vec<String>,
     files: Option<String>,
@@ -105,6 +107,7 @@ impl Server {
             let t = loaded.ok();
             Block {
                 made: catalogue.made_block(&name).is_some(),
+                changes_models: t.as_ref().is_some_and(|t| t.changes_models),
                 error,
                 title: t.as_ref().and_then(|t| t.title.clone()),
                 description: t.as_ref().and_then(|t| t.description.clone()),
@@ -210,6 +213,9 @@ impl Server {
         for (index, step) in flow.steps.iter().enumerate() {
             let mut check = StepCheck {
                 task: step.task.clone(),
+                changes_models: catalogue
+                    .template(&step.task)
+                    .is_ok_and(|t| t.changes_models),
                 problems: Vec::new(),
                 files: None,
                 preview: Vec::new(),

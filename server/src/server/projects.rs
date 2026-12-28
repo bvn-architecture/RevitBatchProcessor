@@ -30,6 +30,7 @@ struct ChainView {
 #[derive(Serialize)]
 struct TaskView {
     name: String,
+    title: Option<String>,
     error: Option<String>,
     files: Option<String>,
     scripts: Vec<String>,
@@ -109,15 +110,18 @@ impl Server {
             .map_err(|e| format!("{e:#}"))
             .and_then(|task| self.check(&task).map(|()| task));
         let file_name = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into();
+        let title = catalogue.template(name).ok().and_then(|t| t.title);
         match composed {
             Err(error) => TaskView {
                 name: name.to_string(),
+                title,
                 error: Some(error),
                 files: None,
                 scripts: Vec::new(),
             },
             Ok(task) => TaskView {
                 name: name.to_string(),
+                title,
                 error: None,
                 files: Some(match &task.files {
                     FileSource::List(files) => format!("{} listed files", files.len()),

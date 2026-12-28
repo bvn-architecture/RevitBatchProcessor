@@ -171,6 +171,9 @@ pub struct Template {
     pub title: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
+    /// It saves, synchronises or moves the files it works on; said before it is run.
+    #[serde(default)]
+    pub changes_models: bool,
     /// Tasks whose output its scripts read with `rbp.output_of`.
     #[serde(default)]
     pub needs_output_of: Vec<String>,

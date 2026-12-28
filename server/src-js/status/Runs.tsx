@@ -3,7 +3,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { confirmed } from "../ui/dialog";
 import type { Act } from "./actions";
 import { elapsed, fileName, words } from "./format";
-import { duration, ordered, outcome, when } from "./summary";
+import { read } from "../ui/api";
+import { duration, FINE, ordered, outcome, parts, unsuccessfulFiles, when } from "./summary";
 import type { FileReport, Request, Run } from "./types";
 
 export type ShowConsole = (run: Run, log: FileReport | "list" | "after") => void;
@@ -26,7 +27,9 @@ export function CancelButton({ run, act }: { run: Run; act: Act }) {
 }
 
 const ConsoleButton = ({ run, file, show }: { run: Run; file: FileReport; show: ShowConsole }) =>
-  file.log_folder ? <button onClick={() => show(run, file)}>Show console</button> : null;
+  file.log_folder ? (
+    <button aria-label={`Show console of ${fileName(file.path)}`} onClick={() => show(run, file)}>Show console</button>
+  ) : null;
 
 /** Of the scripts which run outside Revit, and so belong to the run rather than to a file. */
 const OutsideButtons = ({ run, show }: { run: Run; show: ShowConsole }) => (
@@ -65,19 +68,32 @@ function RunningFile({ run, file, show }: { run: Run; file: FileReport; show: Sh
 export function Current({ run, act, show, console }:
   { run: Run; act: Act; show: ShowConsole; console: ReactNode }) {
   const done = run.files.filter((f) => !["pending", "running"].includes(f.state)).length;
-  const failed = run.files.filter((f) => !["pending", "running", "succeeded"].includes(f.state)).length;
+  const failed = unsuccessfulFiles(run.files);
   return (
     <>
       <div className="row"><strong>{run.task}</strong><CancelButton run={run} act={act} /></div>
       {run.chain && <div className="soft">{chainText(run.chain)}</div>}
       <div className="soft">
         {run.files.length
-          ? `${done} of ${run.files.length} files finished` + (failed ? `, ${failed} not successful` : "")
+          ? `${done} of ${run.files.length} files finished` + (failed.length ? `, ${failed.length} not successful` : "")
           : "Finding files…"}
       </div>
       <Bar value={done} max={run.files.length} />
       {run.message && <div>{run.message}</div>}
       <OutsideButtons run={run} show={show} />
+      {!!failed.length && (
+        <ul className="failed-files">
+          {failed.map(({ file, index }) => (
+            <li key={index} className="line">
+              <div className="file">
+                <span className="path"><strong>{fileName(file.path)}</strong></span>
+                <span><StateText state={file.state} /> <ConsoleButton run={run} file={file} show={show} /></span>
+              </div>
+              {file.message && <pre>{file.message}</pre>}
+            </li>
+          ))}
+        </ul>
+      )}
       {/* several, if several instances of Revit are at work */}
       {run.files.map((file, i) => file.state === "running"
         && <RunningFile key={i} run={run} file={file} show={show} />)}
@@ -89,7 +105,7 @@ export function Current({ run, act, show, console }:
 
 export function RequestRow({ request, project }: { request: Request; project: string }) {
   return (
-    <li>
+    <li className="line">
       <div className="row">
         <span className="path">{request.number}. {request.script}</span>
         <StateText state={request.state} />
@@ -106,20 +122,29 @@ export function RequestRow({ request, project }: { request: Request; project: st
 }
 
 function Again({ run, act }: { run: Run; act: Act }) {
-  const failed = run.files.filter((f) => f.state !== "succeeded").length;
-  const again = (text: string, failed_only: boolean) => (
-    <button onClick={async () => {
-      const count = failed_only ? failed : run.files.length;
-      const yes = await confirmed({
-        title: `${text}: "${run.task}"?`, body: count ? `Files: ${count}` : "", confirm: "Run",
-      });
-      if (yes) void act(`/api/runs/${run.id}/again`, { failed_only });
-    }}>{text}</button>
-  );
+  const failed = run.files.filter((f) => !FINE.includes(f.state)).length;
+  const ask = async (text: string, failed_only: boolean) => {
+    const { task } = parts(run);
+    const blocks = await read<{ name: string; changes_models?: boolean }[]>("/api/blocks").catch(() => []);
+    const changes = !!blocks.find((b) => b.name === task)?.changes_models;
+    const count = failed_only ? failed : run.files.length;
+    const lines = [
+      changes ? "THIS CHANGES MODELS. Running it again can apply a change twice." : "",
+      count ? `Files: ${count}` : "The files are chosen when it runs.",
+    ];
+    const question = { title: `${text}: "${run.task}"?`, body: lines.filter((l) => !!l).join("\n") };
+    if (await confirmed({ ...question, confirm: "Run", danger: changes })) {
+      void act(`/api/runs/${run.id}/again`, { failed_only });
+    }
+  };
   return (
     <div>
-      {again("Run again", false)}{" "}
-      {failed > 0 && again(`Run the ${failed} unsuccessful again`, true)}
+      <button onClick={() => void ask("Run again", false)}>Run again</button>{" "}
+      {failed > 0 && (
+        <button onClick={() => void ask(`Run the ${failed} unsuccessful again`, true)}>
+          Run the {failed} unsuccessful again
+        </button>
+      )}
     </div>
   );
 }
@@ -141,17 +166,18 @@ export function RecentRun({ run, act, show, watching, console }: RecentProps) {
   }, [watching]);
   const { text, bad } = outcome(run);
   return (
-    <li className={bad ? "run unsuccessful" : "run"}>
+    <li className={bad ? "line run unsuccessful" : "line run"}>
       <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>
           <span className="summary">
-            <StateText state={run.state} />
-            <span className="path">{run.task}</span>
-            <span className={bad ? "bad" : "soft"}>{text}</span>
-            <span className="soft">{duration(run)}</span>
-            <span className="soft">{when(Number(run.id))}</span>
+            <span className="state"><StateText state={run.state} /></span>
+            <span className="path task">{run.task}</span>
+            <span className={"outcome " + (bad ? "bad" : "soft")}>{text}</span>
+            <span className="soft took">{duration(run)}</span>
+            <span className="soft at">{when(Number(run.id))}</span>
           </span>
         </summary>
+        <div className="detail">
         {run.message && <pre>{run.message}</pre>}
         {run.chain && <div className="soft">{chainText(run.chain)}</div>}
         {run.output_folder && <div className="soft path">Output: {run.output_folder}</div>}
@@ -163,10 +189,11 @@ export function RecentRun({ run, act, show, watching, console }: RecentProps) {
         {(watching === "list" || watching === "after") && console}
         <ul>
           {ordered(run.files).map(({ file, index }) => (
-            <li key={index}>
-              <div className="row">
+            <li key={index} className="line">
+              <div className="file">
                 <span className="path">
-                  <strong>{fileName(file.path)}</strong> <span className="soft">{file.path}</span>
+                  <strong>{fileName(file.path)}</strong>
+                  <span className="soft block">{file.path}</span>
                 </span>
                 <span>
                   <StateText state={file.state} />{" "}
@@ -180,6 +207,7 @@ export function RecentRun({ run, act, show, watching, console }: RecentProps) {
             </li>
           ))}
         </ul>
+        </div>
       </details>
     </li>
   );

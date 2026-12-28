@@ -4,7 +4,12 @@ import { elapsed } from "./format";
 import type { FileReport, Run } from "./types";
 
 /** States of a run or a file which leave nothing to look into. */
-const FINE = ["succeeded", "nothing_to_do"];
+export const FINE = ["succeeded", "nothing_to_do"];
+
+/** Finished files which need a look. */
+export const unsuccessfulFiles = (files: FileReport[]): { file: FileReport; index: number }[] =>
+  files.map((file, index) => ({ file, index }))
+    .filter(({ file }) => ![...FINE, "pending", "running"].includes(file.state));
 
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 
@@ -17,6 +22,10 @@ export function outcome(run: Run): { text: string; bad: boolean } {
   }
   const failed = run.files.filter((f) => !FINE.includes(f.state)).length;
   const all = run.files.length ? count(run.files.length, "file") : "";
+  const bad = !FINE.includes(run.state);
+  // with no file to count, say why
+  const why = !run.files.length && bad ? (run.message ?? "").split("\n")[0]!.slice(0, 70) : "";
+  if (why) return { text: why, bad };
   return { text: failed ? `${failed} of ${all} unsuccessful` : all, bad: !FINE.includes(run.state) };
 }
 
@@ -41,6 +50,12 @@ export function when(at: number, now = Date.now()): string {
 }
 
 /** Shows progress on a tab which is not in front. */
+/** "samples: family-report" is a run of that task on that project. */
+export function parts(run: Run): { project: string; task: string } {
+  const at = run.task.indexOf(": ");
+  return at < 0 ? { project: "", task: run.task } : { project: run.task.slice(0, at), task: run.task.slice(at + 2) };
+}
+
 export function tabTitle(running: Run[]): string {
   const files = running.flatMap((r) => r.files);
   const done = files.filter((f) => !["pending", "running"].includes(f.state)).length;

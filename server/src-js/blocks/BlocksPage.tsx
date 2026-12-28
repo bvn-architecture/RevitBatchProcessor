@@ -142,7 +142,10 @@ export function BlocksPage() {
     const name = editing.name ?? newName.trim();
     const isNew = !editing.name;
     const wrong = !name ? "Give the block a name." : mistake(editing.form, isNew);
-    if (wrong) return setResult({ text: wrong, good: false });
+    if (wrong) {
+      openAll(true); // what is wrong may be in a closed section
+      return setResult({ text: wrong, good: false });
+    }
     const body = {
       task: toTask(editing.form, editing.task),
       ...(isNew || editing.form.copy ? { source: sourceOf(editing.form) } : {}),
@@ -197,7 +200,7 @@ export function BlocksPage() {
     <div className="page editor-page">
       <Header title="Blocks" />
       <p className="bad" role="alert">{problem}</p>
-      <div className="columns">
+      <main className="columns">
         <nav>
           <h2>Blocks made here</h2>
           <ul>
@@ -213,8 +216,8 @@ export function BlocksPage() {
         </nav>
         {!editing || !form ? (
           <p className="soft">
-            Choose a block, or make a new one from a script which was sent to a project, for instance in a
-            live session.
+            Choose a block, or make a new one from a script which was sent to a project. To send and try
+            one, start a <a href="/">live session</a> on the status page.
           </p>
         ) : (
           <form autoComplete="off" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -224,8 +227,8 @@ export function BlocksPage() {
                                                     onChange={(e) => setNewName(e.target.value)} /></label>}
             {!!editing.usedBy.length && <p className="soft">Used by {editing.usedBy.join(", ")}.</p>}
             <div className="bar">
-              <button type="button" onClick={() => openAll(true)}>Expand all</button>
-              <button type="button" onClick={() => openAll(false)}>Collapse all</button>
+              <button type="button" className="link" onClick={() => openAll(true)}>Expand all</button>
+              <button type="button" className="link" onClick={() => openAll(false)}>Collapse all</button>
             </div>
             <div key={shown}>
               <Section title="Block" open hint="What the flow builder shows, and the files it works on.">
@@ -247,10 +250,17 @@ export function BlocksPage() {
                       <option value="gathers">gathers, outside Revit, the file set</option>
                     </select>
                   </label>
-                  <input list="file-sets" aria-label="File set" value={form.fileSet} placeholder="e.g. models"
+                  <label htmlFor="file-set">File set</label>
+                  <input id="file-set" list="file-sets" value={form.fileSet} placeholder="e.g. models"
                          onChange={(e) => change({ fileSet: e.target.value })} />
                   <datalist id="file-sets">{fileSets.map((s) => <option key={s} value={s!} />)}</datalist>
                 </div>
+                <label className="choice">
+                  <input type="checkbox" checked={form.changesModels}
+                         onChange={(e) => change({ changesModels: e.target.checked })} />
+                  {" "}Changes models: it saves, synchronises or moves files
+                  <span className="soft"> — said before it is run</span>
+                </label>
               </Section>
               <Section title="Scripts" open={!editing.name}
                        hint="The block keeps its own copy of the project's sent scripts, so later trials do not change it.">
@@ -330,7 +340,7 @@ export function BlocksPage() {
             </div>
           </form>
         )}
-      </div>
+      </main>
     </div>
   );
 }

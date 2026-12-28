@@ -18,7 +18,7 @@ export function Section({ title, hint, open = false, warn, children }: Props) {
     <details className="block" open={open}>
       <summary>
         <h2>{title}</h2>
-        {warn && <span className="warn" role="img" aria-label={warn} title={warn}>▲</span>}
+        {warn && <span className="warn" title={warn}>{warn.split("\n")[0]}</span>}
       </summary>
       <p className="hint soft">{hint}</p>
       {children}

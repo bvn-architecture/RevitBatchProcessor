@@ -19,6 +19,7 @@ export interface Block {
   runs?: keyof typeof RUNS | null;
   /** Made on the web page, so it can be changed there. */
   made?: boolean;
+  changes_models?: boolean;
   worksets: string;
   instances: number;
   instance_stagger_s?: number | null;
@@ -48,12 +49,9 @@ export interface Flow {
   steps: Step[];
 }
 
-export interface Check {
-  task: string;
-  files?: string | null;
-  preview: string[];
-  problems: string[];
-}
+import type { Check } from "../ui/runQuestion";
+
+export type { Check };
 
 const SETTINGS = ["instances", "instance_stagger_s", "per_file_s", "worksets", "values"] as const;
 
@@ -99,6 +97,10 @@ export function gatherer(blocks: Block[], steps: Step[], b: Block, index: number
   }
   return -1;
 }
+
+/** In words, as the line's colour alone does not tell everyone. */
+export const whereText = (b: Block): string =>
+  [b.runs ? RUNS[b.runs] : "", b.changes_models ? "changes models" : ""].filter((t) => !!t).join(" · ");
 
 export const filesText = (b: Block): string =>
   b.provides_files ? `gathers: ${b.provides_files}` : `files: ${b.uses_files}`;

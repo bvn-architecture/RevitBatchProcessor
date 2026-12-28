@@ -1,5 +1,9 @@
-.flows-page { max-width: 62rem; }
 .flows-page h2 { margin: 0 0 .5rem; }
+/* in reach at the end of a long flow */
+.flows-page .actions { position: sticky; bottom: 0; background: Canvas; padding: .5rem 0; z-index: 1;
+                       border-top: 1px solid var(--line); }
+/* one column: the flow first, and the blocks to add to it below */
+@media (max-width: 46rem) { #flow-column { order: -1; } }
 .flows-page .columns { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
 #blocks-column { flex: 1 1 14rem; }
 #flow-column { flex: 3 1 26rem; }
@@ -11,22 +15,18 @@
   #blocks { flex: 1; min-height: 0; max-height: none; }
 }
 .flows-page ul, .flows-page ol { list-style: none; padding: 0; margin: 0; }
-/* Blocks and steps are rows, marked like the recent runs: a line in front */
-.flows-page .card { border: 0; border-top: 1px solid var(--line); border-left: 3px solid transparent;
-                    border-radius: 0; padding: .5rem .6rem; }
-/* apart, so that one row's line does not run into the next */
-.flows-page .card { margin-bottom: .6rem; }
+.flows-page .block { cursor: grab; }
 .flows-page .block { display: flex; align-items: flex-start; gap: .5rem; cursor: grab; }
 .flows-page .block details { flex: 1; min-width: 0; }
 .flows-page .block details .soft { overflow-wrap: anywhere; }
-.flows-page .card button { padding: 0 .5rem; }
+.flows-page .line button { padding: 0 .5rem; }
 .flows-page .step .controls { display: flex; align-items: center; gap: .25rem; white-space: nowrap; }
 .flows-page .row { gap: .75rem; align-items: baseline; }
 .flows-page .soft { font-size: .9rem; }
 /* The line says where a block's scripts run. A wrong step is tinted. */
-.flows-page .card.runs-revit { border-left-color: var(--runs-revit); }
-.flows-page .card.runs-outside { border-left-color: var(--runs-outside); }
-.flows-page .card.runs-both { border-left-color: var(--runs-both); }
+.flows-page .line.runs-revit { border-left-color: var(--runs-revit); }
+.flows-page .line.runs-outside { border-left-color: var(--runs-outside); }
+.flows-page .line.runs-both { border-left-color: var(--runs-both); }
 .flows-page .step.wrong { background: color-mix(in srgb, var(--bad) 10%, transparent); }
 .flows-page .legend { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin-top: .5rem; }
 .legend span { border-left: 3px solid; padding-left: .3rem; }

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { message, projectUrl, read, send } from "../ui/api";
 import { confirmed, mayLoseChanges } from "../ui/dialog";
 import { Header } from "../ui/Header";
+import { mayRun } from "../ui/runQuestion";
 import { BlockList } from "./BlockList";
 import { type Block, changed, type Check, type Flow, insert, move, onPage, saved, type Step, unsaved } from "./model";
 import { StepCard } from "./StepCard";
@@ -26,13 +27,19 @@ export function FlowsPage() {
   const [loads, setLoads] = useState(0); // closes the settings of the flow before
   const [checks, setChecks] = useState<Check[]>([]); // one for each step, in order
   const [result, setResult] = useState({ text: "", good: true });
+  const [removed, setRemoved] = useState<Step[] | null>(null); // the steps before one was removed
+  const [queued, setQueued] = useState(false);
 
   const { blocks, flows } = lists;
   const projects = lists.projects.filter((p) => !p.error);
   const project = projects.some((p) => p.name === picked) ? picked : projects[0]?.name ?? "";
   const title = (task: string) => blocks.find((b) => b.name === task)?.title || task;
 
-  const say = (text: string, good = false) => setResult({ text, good });
+  const say = (text: string, good = false) => {
+    setResult({ text, good });
+    setRemoved(null);
+    setQueued(false);
+  };
   const reload = useCallback(async () => {
     try {
       const [blocks, flows, projects] = await Promise.all([
@@ -47,6 +54,22 @@ export function FlowsPage() {
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // once the lists are there, open what the address names
+  const [asked] = useState(() => new URLSearchParams(location.search));
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !lists.flows.length) return;
+    opened.current = true;
+    setPicked(asked.get("project") ?? "");
+    const flow = lists.flows.find((f) => f.name === asked.get("flow"));
+    if (flow) load(flow);
+  });
+  useEffect(() => {
+    if (!opened.current) return;
+    const query = new URLSearchParams({ ...(loaded ? { flow: loaded.name } : {}), ...(project ? { project } : {}) });
+    history.replaceState(null, "", `/flows?${query}`);
+  }, [loaded, project]);
 
   const dirty = unsaved(loaded, name, steps);
   useEffect(() => {
@@ -113,21 +136,32 @@ export function FlowsPage() {
     return true;
   };
 
+  /** Checked first: nothing is saved or queued if a step cannot run, or the person says no. */
   const run = async () => {
     if (!project) return say("Pick a project.");
     const skip = steps.flatMap((s, i) => (s.off ? [i + 1] : [])); // by number, from 1
-    const going = steps.filter((s) => !s.off).map((s) => title(s.task));
+    const going = steps.filter((s) => !s.off);
     if (!going.length) return say("Every step is switched off.");
     const edited = changed(loaded, name, steps);
     const flow = edited ? name.trim() : loaded!.name;
     if (!flow) return say("Give the flow a name.");
-    // asked before anything is saved, so that saying no leaves the saved flow as it was
-    const what = edited ? `Save "${flow}" and run it` : `Run "${flow}"`;
-    const question = { title: `${what} on "${project}"?`, body: `Steps: ${going.join(" → ")}`, confirm: what };
-    if (!await confirmed({ ...question, confirm: edited ? "Save and run" : "Run" })) return;
+    const plan = {
+      project, steps: going.map(saved), name: title,
+      title: `${edited ? `Save "${flow}" and run it` : `Run "${flow}"`} on "${project}"?`,
+      confirm: edited ? "Save and run" : "Run",
+    };
+    // what the check says belongs beside the steps it was asked about
+    const beside = (found: Check[]) => {
+      let next = 0;
+      setChecks(steps.map((s) => (s.off ? { task: s.task, preview: [], problems: [] } : found[next++]!)));
+    };
+    if (!await mayRun(plan, beside)) return;
     if (edited && !await save()) return;
     const url = `${projectUrl(project)}/flows/${encodeURIComponent(flow)}/run`;
-    if (await request("POST", url, { skip })) say("Queued. Follow it on the status page.", true);
+    if (await request("POST", url, { skip })) {
+      say("Queued.", true);
+      setQueued(true);
+    }
   };
 
   const remove = async () => {
@@ -171,7 +205,7 @@ export function FlowsPage() {
         {dirty && <span className="soft">Not saved yet.</span>}
         {project && <a href={`/settings?project=${encodeURIComponent(project)}`}>Its settings</a>}
       </div>
-      <div className="columns">
+      <main className="columns">
         <BlockList blocks={blocks} steps={steps} add={(task) => add(task, steps.length)} />
         <section id="flow-column">
           <h2>Steps, run from the top</h2>
@@ -182,7 +216,11 @@ export function FlowsPage() {
                         change={(next) => edit(steps.map((s, i) => (i === index ? next : s)))}
                         toggle={(off) => setSteps(steps.map((s, i) => (i === index ? { ...s, off } : s)))}
                         move={(to) => edit(move(steps, index, to))}
-                        remove={() => edit(steps.filter((_, i) => i !== index))}
+                        remove={() => {
+                          edit(steps.filter((_, i) => i !== index));
+                          say(`Removed ${title(step.task)}.`, true);
+                          setRemoved(steps);
+                        }}
                         drop={(event) => dropped(event, index)} />
             ))}
           </ol>
@@ -190,16 +228,21 @@ export function FlowsPage() {
                onDrop={(e) => dropped(e, steps.length)}>
             Add a block with + or drag it here.
           </div>
-          <div className="bar">
+          <div className="bar actions">
             <button disabled={!steps.length} onClick={() => void check()}>Check</button>
             <button disabled={!steps.length} onClick={() => void save()}>Save</button>
             <button className="primary" disabled={!steps.length} onClick={() => void run()}>Run</button>
             <button className="danger" disabled={!flows.find((f) => f.name === loaded?.name)?.saved}
                     onClick={() => void remove()}>Delete</button>
             <span role="status" className={result.good ? "good" : "bad"}>{result.text}</span>
+            {removed && <button onClick={() => { edit(removed); setRemoved(null); }}>Undo</button>}
+            {queued && <a href="/">Follow it on the status page</a>}
+            {loaded && !loaded.saved && (
+              <span className="soft">From the script library: saving makes your own copy.</span>
+            )}
           </div>
         </section>
-      </div>
+      </main>
     </div>
   );
 }

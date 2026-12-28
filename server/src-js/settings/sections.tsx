@@ -42,7 +42,7 @@ function FileSetRow({ row, scripts, set, remove }:
   { row: FileRow; scripts: string[]; set: (row: FileRow) => void; remove: () => void }) {
   const edit = (part: Partial<FileRow>) => set({ ...row, ...part });
   return (
-    <div className="entry">
+    <div className="entry line">
       <div className="row">
         <label>Name <input size={16} value={row.name} onChange={(e) => edit({ name: e.target.value })} /></label>
         <label>
