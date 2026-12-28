@@ -41,14 +41,27 @@ pub fn prepare(task: &Task, context: &RunContext, run_folder: &Path) -> Result<P
         });
     }
     let copies = run_folder.join("scripts");
+    let made = run_folder.join("block-scripts");
     let mut copy = |script: &mut PathBuf| -> Result<()> {
-        *script = copy_script(&context.library, script, &copies)?;
+        let block = context.block.as_deref();
+        *script = match block.filter(|folder| script.starts_with(folder)) {
+            Some(folder) => copy_script(folder, script, &made)?,
+            None => copy_script(&context.library, script, &copies)?,
+        };
         Ok(())
     };
     task.scripts.iter_mut().try_for_each(&mut copy)?;
     task.after.iter_mut().try_for_each(&mut copy)?;
     if let FileSource::Script(script) = &mut task.files {
         copy(script)?;
+    }
+    // so that the copy imports from the copy
+    if let Some(block) = &context.block {
+        for folder in &mut task.python_path {
+            if let Ok(relative) = folder.strip_prefix(block) {
+                *folder = made.join(relative);
+            }
+        }
     }
 
     write(

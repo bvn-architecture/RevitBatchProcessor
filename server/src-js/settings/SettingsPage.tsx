@@ -2,10 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 
 import { message, projectUrl, read, send } from "../ui/api";
 import { PageTitle } from "../ui/PageTitle";
-import { openAll } from "./Block";
+import { openAll } from "../ui/Section";
 import { type Chain, emptyForm, type Form, missing, mistake, type Project, type Task, toForm, toProject } from "./model";
 import { ChainsSection, FilesSection, ProjectSection, TasksSection, ValuesSection } from "./sections";
-import "./style.css";
 
 interface Answer {
   project: Project;
@@ -129,7 +128,7 @@ export function SettingsPage() {
   const warning = (kind: "task" | "chain") => editing?.problems.filter((p) => p.startsWith(kind + " ")).join("\n") || undefined;
 
   return (
-    <div className="page settings-page">
+    <div className="page editor-page">
       <PageTitle title="Project settings" href="/" link="Status and runs" />
       <p className="bad" role="alert">{problem}</p>
       <div className="columns">

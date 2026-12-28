@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 
 import "./ui/tokens.css";
 import "./ui/base.css";
+import "./ui/editor.css";
+import { BlocksPage } from "./blocks/BlocksPage";
 import { FlowsPage } from "./flows/FlowsPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { StatusPage } from "./status/StatusPage";
@@ -11,6 +13,7 @@ import { takeTokenFromAddress } from "./ui/api";
 takeTokenFromAddress();
 const PAGES: Record<string, [title: string, Page: () => React.JSX.Element]> = {
   "/flows": ["Flows", FlowsPage],
+  "/blocks": ["Your blocks", BlocksPage],
   "/settings": ["Project settings", SettingsPage],
 };
 const [title, Page] = PAGES[location.pathname] ?? [null, StatusPage];

@@ -17,6 +17,7 @@ use crate::runner::RunnerConfig;
 use crate::slots::Slots;
 use crate::task::{FileSource, Task};
 
+mod blocks;
 mod console;
 mod flows;
 mod http;
@@ -86,6 +87,10 @@ impl Server {
                 .canonicalize()
                 .with_context(|| format!("library not found: {}", catalogue.library.display()))?;
             settings.script_roots.push(library);
+            catalogue.blocks = std::path::absolute(&catalogue.blocks)?;
+            std::fs::create_dir_all(&catalogue.blocks)
+                .with_context(|| format!("cannot create {}", catalogue.blocks.display()))?;
+            settings.script_roots.push(catalogue.blocks.canonicalize()?);
         }
         let runs_folder = settings.data_folder.join("runs");
         std::fs::create_dir_all(&runs_folder)?;

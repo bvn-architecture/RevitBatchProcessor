@@ -148,6 +148,22 @@ scripts and dialog boxes inside), and shut down. Errors are marked, their sectio
 **Next error** steps through them. A log cut off by a crash, or still being written, is shown
 as far as it goes. The rules are in `src-js/status/logview/parser.ts`.
 
+## Blocks of your own
+
+`/blocks` makes a block from a script sent to a project, usually one which has worked in a live
+session (its row there has **Make a block from it**). Give it a title, the file set it works on
+or gathers, the values it reads and how to run it. It then appears in the flow builder and the
+project settings like any task of the library.
+
+The block keeps its own copy of the project's sent scripts, so helpers can be imported and later
+trials do not change it. To update it, send the script again and save the block with **Copy the
+scripts again**. Blocks are kept in the `blocks` folder beside the projects folder (`blocks` in
+the settings), not in the library; to keep one for good, move its task and scripts into the
+library and commit them. A block used by a flow, a project or a waiting run cannot be deleted.
+
+A session rolls a script's changes back, so working there does not show that a script saves or
+synchronises as it should.
+
 ## Several Revit instances
 
 A task with `"instances": 4` has that many Revit instances take files from one queue, up to the
@@ -257,7 +273,9 @@ Send `Authorization: Bearer <token>`.
 | `GET /api/session` | The session which is queued or running |
 | `POST /api/session/run` | `{"script": "name.py", "keep_changes": false}` |
 | `POST /api/session/end` | End it |
-| `GET /api/blocks` | The task templates |
+| `GET /api/blocks` | The task templates; `made` marks those made on the page |
+| `GET /api/blocks/{name}/definition` | A made block: its task, source scripts, `revision` and what uses it |
+| `PUT`, `DELETE /api/blocks/{name}` | Save or delete it: `{"task": {…}, "source": {"project": "…", "script": "…"}, "revision": "…"}` |
 | `GET /api/flows` | Saved flows and the library's chains |
 | `PUT`, `DELETE /api/flows/{name}` | Save or delete a flow: `{"steps": [{"task": "name"}]}` |
 | `POST /api/flow-check` | `{"project": "name", "steps": [...]}`: what would stop it |

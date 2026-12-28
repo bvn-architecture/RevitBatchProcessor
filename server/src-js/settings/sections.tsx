@@ -1,6 +1,7 @@
 // The sections of the form, in the order of the project file.
 
-import { Block } from "./Block";
+import { Choices } from "../ui/Choices";
+import { Section } from "../ui/Section";
 import { type Chain, type FileRow, fileRow, type Form, type Kind, type Task, type ValueRow } from "./model";
 
 export interface SectionProps {
@@ -21,7 +22,7 @@ export function ProjectSection({ form, change }: SectionProps) {
     </div>
   );
   return (
-    <Block title="Project" open hint="Folders are on the machine the server runs on.">
+    <Section title="Project" open hint="Folders are on the machine the server runs on.">
       <div className="row">
         <label>
           Revit version{" "}
@@ -31,7 +32,7 @@ export function ProjectSection({ form, change }: SectionProps) {
       </div>
       {folder("root", "Root folder", "D:\\Projects\\House")}
       {folder("output", "Output folder", "_Output in the root")}
-    </Block>
+    </Section>
   );
 }
 
@@ -92,7 +93,7 @@ export function FilesSection({ form, change, scripts, wanted }:
   SectionProps & { scripts: string[]; wanted: string[] }) {
   const add = (name: string) => change({ files: [...form.files, fileRow(name)] });
   return (
-    <Block title="File sets" warn={wanted.length ? "A chosen task needs a file set" : undefined}
+    <Section title="File sets" warn={wanted.length ? "A chosen task needs a file set" : undefined}
            hint="Named sets of files. A task says which name it works on.">
       {wanted.map((name) => (
         <div key={name} className="row bad">
@@ -105,7 +106,7 @@ export function FilesSection({ form, change, scripts, wanted }:
                     remove={() => change({ files: without(form.files, i) })} />
       ))}
       <button type="button" onClick={() => add("")}>+ file set</button>
-    </Block>
+    </Section>
   );
 }
 
@@ -113,7 +114,7 @@ export function ValuesSection({ form, change, wanted }: SectionProps & { wanted:
   const add = (name: string) => change({ values: [...form.values, { name, value: "" }] });
   const set = (i: number, row: ValueRow) => change({ values: replaced(form.values, i, row) });
   return (
-    <Block title="Values" warn={wanted.length ? "A chosen task needs a value" : undefined}
+    <Section title="Values" warn={wanted.length ? "A chosen task needs a value" : undefined}
            hint="Handed to the scripts, e.g. a view name prefix.">
       {wanted.map((name) => (
         <div key={name} className="row bad">
@@ -132,32 +133,7 @@ export function ValuesSection({ form, change, wanted }: SectionProps & { wanted:
         </div>
       ))}
       <button type="button" onClick={() => add("")}>+ value</button>
-    </Block>
-  );
-}
-
-interface Choice {
-  name: string;
-  label: string;
-  detail: string;
-}
-
-/** Ticked ones keep the order they had; one newly ticked goes last. */
-function Choices({ choices, chosen, set }: { choices: Choice[]; chosen: string[]; set: (names: string[]) => void }) {
-  // still shown, so that it can be taken off
-  const unknown = chosen
-    .filter((name) => !choices.some((c) => c.name === name))
-    .map((name) => ({ name, label: name, detail: "not in the script library" }));
-  return (
-    <>
-      {[...choices, ...unknown].map((c) => (
-        <label key={c.name} className="choice">
-          <input type="checkbox" checked={chosen.includes(c.name)}
-                 onChange={(e) => set(e.target.checked ? [...chosen, c.name] : chosen.filter((n) => n !== c.name))} />
-          {" "}{c.label} <span className="soft">{c.detail}</span>
-        </label>
-      ))}
-    </>
+    </Section>
   );
 }
 
@@ -169,21 +145,21 @@ const needs = (t: Task): string => t.error ? "has a mistake" : [
 export function TasksSection({ form, change, tasks, warn }:
   SectionProps & { tasks: Task[]; warn: string | undefined }) {
   return (
-    <Block title={`Tasks · ${form.tasks.length} chosen`} warn={warn}
+    <Section title={`Tasks · ${form.tasks.length} chosen`} warn={warn}
            hint="Which tasks the status page offers to run on this project. Flows can use any.">
-      <Choices chosen={form.tasks} set={(names) => change({ tasks: names })}
+      <Choices unknownText="not in the script library" chosen={form.tasks} set={(names) => change({ tasks: names })}
                choices={tasks.map((t) => ({ name: t.name, label: t.title || t.name, detail: needs(t) }))} />
-    </Block>
+    </Section>
   );
 }
 
 export function ChainsSection({ form, change, chains, warn }:
   SectionProps & { chains: Chain[]; warn: string | undefined }) {
   return (
-    <Block title={`Chains · ${form.chains.length} chosen`} warn={warn}
+    <Section title={`Chains · ${form.chains.length} chosen`} warn={warn}
            hint="Tasks run one after another, from the script library.">
-      <Choices chosen={form.chains} set={(names) => change({ chains: names })}
+      <Choices unknownText="not in the script library" chosen={form.chains} set={(names) => change({ chains: names })}
                choices={chains.map((c) => ({ name: c.name, label: c.name, detail: c.error ?? c.tasks.join(" → ") }))} />
-    </Block>
+    </Section>
   );
 }

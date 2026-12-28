@@ -59,6 +59,10 @@ pub struct RunContext {
     /// Each run gets a new folder in this one.
     pub output: PathBuf,
     pub library: PathBuf,
+    /// Set if the task is a block made on the web page: its folder, whose scripts are copied
+    /// as the library's are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<PathBuf>,
     pub values: std::collections::BTreeMap<String, String>,
     /// Set if this run is a step of a chain.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -17,6 +17,8 @@ export interface Block {
   uses_files: string;
   provides_files?: string | null;
   runs?: keyof typeof RUNS | null;
+  /** Made on the web page, so it can be changed there. */
+  made?: boolean;
   worksets: string;
   instances: number;
   instance_stagger_s?: number | null;

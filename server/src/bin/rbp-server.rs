@@ -41,6 +41,8 @@ struct Config {
     chains: Option<PathBuf>,
     /// Flows saved from the web page. Defaults to `flows` beside the projects folder.
     flows: Option<PathBuf>,
+    /// Blocks made on the web page. Defaults to `blocks` beside the projects folder.
+    blocks: Option<PathBuf>,
     /// The most Revit instances at work at once, over all runs. One less than the machine's
     /// cores if absent, and never more than that.
     max_instances: Option<u32>,
@@ -56,6 +58,7 @@ impl Default for Config {
             python: None,
             chains: None,
             flows: None,
+            blocks: None,
             max_instances: None,
             instance_stagger_s: None,
             viewer: false,
@@ -101,6 +104,7 @@ impl Config {
             &mut config.tasks,
             &mut config.chains,
             &mut config.flows,
+            &mut config.blocks,
         ]
         .into_iter()
         .flatten()
@@ -141,6 +145,9 @@ async fn main() -> Result<()> {
             flows: config
                 .flows
                 .unwrap_or_else(|| projects.with_file_name("flows")),
+            blocks: config
+                .blocks
+                .unwrap_or_else(|| projects.with_file_name("blocks")),
             library,
             projects,
             libraries: config.libraries,

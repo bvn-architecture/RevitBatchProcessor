@@ -75,7 +75,7 @@ export function Current({ run, act, show }: { run: Run; act: Act; show: ShowCons
   );
 }
 
-export function RequestRow({ request }: { request: Request }) {
+export function RequestRow({ request, project }: { request: Request; project: string }) {
   return (
     <li>
       <div className="row">
@@ -84,6 +84,11 @@ export function RequestRow({ request }: { request: Request }) {
       </div>
       {request.message && <pre>{request.message}</pre>}
       <div className="soft path">Output: {request.output_folder}</div>
+      {request.state === "succeeded" && (
+        <a href={`/blocks?project=${encodeURIComponent(project)}&script=${encodeURIComponent(request.script)}`}>
+          Make a block from it
+        </a>
+      )}
     </li>
   );
 }
@@ -116,7 +121,7 @@ export function RecentRun({ run, act, show }: { run: Run; act: Act; show: ShowCo
         {run.output_folder && <div className="soft path">Output: {run.output_folder}</div>}
         {run.library_commit && <div className="soft">Script library: {run.library_commit}</div>}
         {run.session
-          ? <ul>{run.session.requests.map((r) => <RequestRow key={r.number} request={r} />)}</ul>
+          ? <ul>{run.session.requests.map((r) => <RequestRow key={r.number} request={r} project={run.session!.project} />)}</ul>
           : <Again run={run} act={act} />}
         <OutsideButtons run={run} show={show} />
         <ul>

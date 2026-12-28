@@ -79,7 +79,7 @@ one central file opened detached with worksets closed.
 | Console in sections: start up, each file, shut down; errors marked; copes with cut off and running logs | Done | Tested on real VM logs and a simulated browser |
 | All sample flows as task blocks | In progress | Load on the VM; blocks which save or sync need a licensed Revit |
 | Create and edit projects in the page | Done | |
-| Make a new block from a script | Not started | |
+| Make a new block from a script sent to a project | Done | |
 
 ## Front end
 

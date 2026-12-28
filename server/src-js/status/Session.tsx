@@ -79,7 +79,7 @@ export function Session({ run, act, started }: Props) {
           }} />
         </label>
       </p>
-      <ul>{[...info.requests].reverse().map((r) => <RequestRow key={r.number} request={r} />)}</ul>
+      <ul>{[...info.requests].reverse().map((r) => <RequestRow key={r.number} request={r} project={info.project} />)}</ul>
     </section>
   );
 }

@@ -14,13 +14,13 @@ use serde::{Deserialize, Serialize};
 use super::Server;
 use crate::project::Project;
 
-type Failure = (StatusCode, String);
+pub(super) type Failure = (StatusCode, String);
 
-fn bad(error: impl std::fmt::Display) -> Failure {
+pub(super) fn bad(error: impl std::fmt::Display) -> Failure {
     (StatusCode::BAD_REQUEST, format!("{error:#}"))
 }
 
-fn internal(error: impl std::fmt::Display) -> Failure {
+pub(super) fn internal(error: impl std::fmt::Display) -> Failure {
     (StatusCode::INTERNAL_SERVER_ERROR, format!("{error:#}"))
 }
 
@@ -57,7 +57,7 @@ struct Save {
 }
 
 /// Which version of a file this is. `None` if there is no file.
-fn revision(path: &Path) -> Option<String> {
+pub(super) fn revision(path: &Path) -> Option<String> {
     let mut hasher = DefaultHasher::new();
     std::fs::read(path).ok()?.hash(&mut hasher);
     Some(format!("{:016x}", hasher.finish()))
@@ -137,7 +137,7 @@ impl Server {
     }
 }
 
-fn answer<T: Serialize>(result: Result<T, Failure>) -> Response {
+pub(super) fn answer<T: Serialize>(result: Result<T, Failure>) -> Response {
     match result {
         Ok(value) => Json(value).into_response(),
         Err(error) => error.into_response(),

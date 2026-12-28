@@ -16,6 +16,11 @@ use crate::task::{one, OnFailure, OpenOptions, Timeouts, Worksets};
 mod compose;
 mod read;
 
+/// The task of a block made on the web page, in its folder.
+pub const BLOCK_FILE: &str = "block.json";
+/// The folder of such a block which holds its scripts.
+pub const BLOCK_SCRIPTS: &str = "block";
+
 /// The oldest Revit supported.
 pub const OLDEST_REVIT: u16 = 2026;
 
@@ -193,6 +198,8 @@ pub struct Catalogue {
     pub chains: PathBuf,
     /// Flows saved from the web page.
     pub flows: PathBuf,
+    /// Blocks made on the web page.
+    pub blocks: PathBuf,
     pub library: PathBuf,
     /// Shared libraries (e.g. duHast) for each Revit version.
     pub libraries: BTreeMap<u16, Vec<PathBuf>>,

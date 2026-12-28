@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _, Result};
 
-use super::{is_inside, Catalogue, Chain, Flow, Project, Template, OLDEST_REVIT};
+use super::{is_inside, Catalogue, Chain, Flow, Project, Template, BLOCK_FILE, OLDEST_REVIT};
 
 impl Catalogue {
     /// The names of the project files, sorted.
@@ -48,8 +48,29 @@ impl Catalogue {
         scripts
     }
 
+    /// A task of the library, or else a block made on the web page.
     pub fn template(&self, name: &str) -> Result<Template> {
-        load(&self.tasks, name)
+        match self.made_block(name) {
+            Some(folder) => read_json(&folder.join(BLOCK_FILE)),
+            None => load(&self.tasks, name),
+        }
+    }
+
+    /// The folder of a block made on the web page, unless the library has a task of the name.
+    pub fn made_block(&self, name: &str) -> Option<PathBuf> {
+        let library = file_of(&self.tasks, name).ok()?;
+        let folder = self.blocks.join(name);
+        (!library.is_file() && folder.join(BLOCK_FILE).is_file()).then_some(folder)
+    }
+
+    /// The names of the blocks made on the web page.
+    pub fn made_block_names(&self) -> Vec<String> {
+        let entries = std::fs::read_dir(&self.blocks).into_iter().flatten();
+        entries
+            .flatten()
+            .filter(|e| e.path().join(BLOCK_FILE).is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
     }
 
     pub fn chain(&self, name: &str) -> Result<Chain> {
@@ -105,9 +126,12 @@ fn file_of(folder: &Path, name: &str) -> Result<PathBuf> {
 }
 
 fn load<T: serde::de::DeserializeOwned>(folder: &Path, name: &str) -> Result<T> {
-    let path = file_of(folder, name)?;
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("cannot read {}", path.display()))?;
+    read_json(&file_of(folder, name)?)
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
     serde_json::from_str(text.trim_start_matches('\u{feff}'))
         .with_context(|| format!("invalid file {}", path.display()))
 }

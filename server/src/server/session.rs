@@ -151,7 +151,7 @@ fn is_active(entry: &Entry) -> bool {
 
 /// A name a client may give a script: relative, `.py`, and nothing a file system reads
 /// as something else.
-fn script_name(name: &str) -> Result<PathBuf, Failure> {
+pub(super) fn script_name(name: &str) -> Result<PathBuf, Failure> {
     let part_is_plain = |part: &str| {
         !part.is_empty()
             && !part.starts_with('.')

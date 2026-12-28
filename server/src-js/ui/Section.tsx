@@ -10,10 +10,10 @@ interface Props {
 }
 
 /**
- * A section of the form. Closed, its content stays in the page, so nothing half typed is lost
+ * A section of a form. Closed, its content stays in the page, so nothing half typed is lost
  * and a save sends the same whichever sections are open.
  */
-export function Block({ title, hint, open = false, warn, children }: Props) {
+export function Section({ title, hint, open = false, warn, children }: Props) {
   return (
     <details className="block" open={open}>
       <summary>

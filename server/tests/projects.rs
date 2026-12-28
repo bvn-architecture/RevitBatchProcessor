@@ -123,6 +123,7 @@ fn open_with_places(folder: &Path, open_view: bool, places: u32) -> Arc<Server> 
             tasks: folder.join("library/_tasks"),
             chains: folder.join("library/_chains"),
             flows: folder.join("flows"),
+            blocks: folder.join("blocks"),
             library: folder.join("library"),
             libraries: [(2026, vec![folder.join("shared")])].into(),
         }),
@@ -283,6 +284,7 @@ async fn a_newer_revit_gets_its_own_script_if_there_is_one() {
         flows: folder.path().join("flows"),
         library: folder.path().join("library"),
         libraries: Default::default(),
+        blocks: folder.path().join("blocks"),
     };
     let task = catalogue.compose("house", "export").unwrap();
     assert!(task.scripts[0].ends_with("export/2027/export.py"));
@@ -943,4 +945,80 @@ async fn a_run_waits_for_all_its_instances_and_is_not_overtaken() {
     for id in ids {
         finished(&app, &id).await;
     }
+}
+
+#[tokio::test]
+async fn a_block_is_made_from_a_sent_script_and_run() {
+    let folder = setup();
+    let server = open(folder.path(), false);
+    let app = router(server.clone());
+    tokio::spawn(server.clone().work());
+
+    for (name, text) in [("checks/walls.py", "plain"), ("helper.py", "")] {
+        let url = format!("/api/projects/house/scripts/{name}");
+        let mut call = Call::new("PUT", &url);
+        call.body = Some(Value::String(text.into()));
+        assert!(call.send(&app).await.0.is_success(), "{name}");
+    }
+    let task = json!({"title": "Check walls", "uses_files": "models", "scripts": []});
+    let source = json!({"project": "house", "script": "checks/walls.py"});
+    let url = "/api/blocks/walls";
+    let (status, _) = put(&app, url, json!({ "task": task })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "no script");
+    let new = json!({"task": task, "source": source});
+    let (status, made) = put(&app, url, new.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert_eq!(made["task"]["scripts"][0], "block/checks/walls.py");
+    assert!(folder.path().join("blocks/walls/block/helper.py").is_file());
+    // taken, and a name of the library's
+    assert_eq!(put(&app, url, new.clone()).await.0, StatusCode::CONFLICT);
+    let (status, _) = put(&app, "/api/blocks/export", new.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    for wrong in [
+        json!({"task": task, "source": {"project": "house", "script": "../walls.py"}}),
+        json!({"task": task, "source": {"project": "house", "script": "none.py"}}),
+        json!({"task": {"scripts": []}, "source": source}),
+    ] {
+        let (status, _) = put(&app, "/api/blocks/other", wrong.clone()).await;
+        assert!(status.is_client_error(), "{wrong}");
+    }
+
+    let (_, blocks) = Call::new("GET", "/api/blocks").send(&app).await;
+    let listed = blocks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == "walls");
+    assert_eq!(listed.unwrap()["made"], true, "{blocks}");
+
+    let steps = json!({"steps": [{"task": "walls"}]});
+    put(&app, "/api/flows/checking", steps).await;
+    let url_run = "/api/projects/house/flows/checking/run";
+    let (status, created) = post(&app, url_run, json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let run = finished(&app, created["ids"][0].as_str().unwrap()).await;
+    // one of the two models is made to fail; both ran the block's own copy
+    assert_eq!(run["state"], "failed", "{run}");
+    assert_eq!(run["files"][0]["state"], "succeeded", "{run}");
+
+    // in use, so it stays
+    assert_eq!(
+        Call::new("DELETE", url).send(&app).await.0,
+        StatusCode::CONFLICT
+    );
+    // changed without copying the scripts again
+    let mut changed = json!({"task": made["task"], "revision": made["revision"]});
+    changed["task"]["title"] = json!("Walls");
+    let (status, saved) = put(&app, url, changed.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["task"]["scripts"][0], "block/checks/walls.py");
+    assert_eq!(saved["used_by"], json!(["flow checking"]));
+    assert_eq!(put(&app, url, changed).await.0, StatusCode::CONFLICT);
+
+    Call::new("DELETE", "/api/flows/checking").send(&app).await;
+    assert_eq!(
+        Call::new("DELETE", url).send(&app).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert!(!folder.path().join("blocks/walls").exists());
 }

@@ -43,6 +43,8 @@ struct Block {
     provides_files: Option<String>,
     /// `null` for a task which cannot be read.
     runs: Option<Runs>,
+    /// Made on the web page, so it can be changed there.
+    made: bool,
     settings: Vec<Setting>,
     instances: u32,
     instance_stagger_s: Option<u64>,
@@ -81,7 +83,7 @@ struct StepCheck {
     preview: Vec<PathBuf>,
 }
 
-fn names_in(folder: &Path) -> Vec<String> {
+pub(super) fn names_in(folder: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
@@ -102,6 +104,7 @@ impl Server {
             let error = loaded.as_ref().err().map(|e| format!("{e:#}"));
             let t = loaded.ok();
             Block {
+                made: catalogue.made_block(&name).is_some(),
                 error,
                 title: t.as_ref().and_then(|t| t.title.clone()),
                 description: t.as_ref().and_then(|t| t.description.clone()),
@@ -128,7 +131,11 @@ impl Server {
                 name,
             }
         };
-        Ok(names_in(&catalogue.tasks).into_iter().map(block).collect())
+        let mut names = names_in(&catalogue.tasks);
+        names.extend(catalogue.made_block_names());
+        names.sort();
+        names.dedup();
+        Ok(names.into_iter().map(block).collect())
     }
 
     /// The flow of this name: one saved on the page, else a chain of the library.

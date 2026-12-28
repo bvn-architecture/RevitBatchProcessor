@@ -6,7 +6,7 @@ export function BlockList({ blocks, steps, add }: { blocks: Block[]; steps: Step
   const [search, setSearch] = useState("");
   return (
     <section id="blocks-column">
-      <h2>Blocks</h2>
+      <div className="row"><h2>Blocks</h2><a href="/blocks">Your blocks</a></div>
       <input placeholder="search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
       <div className="legend soft">
         Scripts run
@@ -27,6 +27,7 @@ export function BlockList({ blocks, steps, add }: { blocks: Block[]; steps: Step
                 </span>
               </div>
               {b.description && <div className="soft">{b.description}</div>}
+              {b.made && <a href={`/blocks?name=${encodeURIComponent(b.name)}`}>Edit</a>}
               {b.error ? <div className="bad path">{b.error}</div> : <div className="soft">{filesText(b)}</div>}
             </li>
           );

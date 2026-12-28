@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _, Result};
 
-use super::{is_inside, Catalogue, FileSet, Flow, Project, Skip};
+use super::{is_inside, Catalogue, FileSet, Flow, Project, Skip, BLOCK_SCRIPTS};
 use crate::task::{FileSource, Live, OnFailure, OpenOptions, RunContext, Task, Timeouts};
 
 impl Catalogue {
@@ -116,6 +116,7 @@ impl Catalogue {
                 root: project.root.clone(),
                 output: project.root.join(output).join("session"),
                 library: self.library.clone(),
+                block: None,
                 values: project.values,
                 chain: None,
                 outputs: Default::default(),
@@ -150,21 +151,8 @@ impl Catalogue {
         self.compose_flow(project_name, &chain.into(), skip)
     }
 
-    /// The script for a Revit version: `folder/2027/name.py` if there is one, otherwise
-    /// `folder/name.py`.
     fn script(&self, script: &Path, version: u16) -> Result<PathBuf> {
-        ensure!(
-            is_inside(script),
-            "scripts are named relative to the library: {}",
-            script.display()
-        );
-        let plain = self.library.join(script);
-        let own = script
-            .file_name()
-            .map(|name| plain.with_file_name(version.to_string()).join(name));
-        let chosen = own.filter(|p| p.is_file()).unwrap_or(plain);
-        ensure!(chosen.is_file(), "script not found: {}", chosen.display());
-        Ok(chosen)
+        script_in(&self.library, script, version)
     }
 
     /// The run of one task on one project, with everything checked which can be before Revit
@@ -212,6 +200,14 @@ impl Catalogue {
         );
 
         let version = project.revit_version;
+        // a block made on the web page brings its own scripts
+        let block = self.made_block(task_name);
+        let own = |script: &PathBuf| -> Result<PathBuf> {
+            match &block {
+                Some(folder) => script_in(folder, script, version),
+                None => self.script(script, version),
+            }
+        };
         let in_root = |p: &PathBuf| project.root.join(p);
         let gather = template.provides_files.is_some();
         let files = if gather {
@@ -219,7 +215,7 @@ impl Catalogue {
                 template.scripts.len() == 1 && template.after.is_empty(),
                 "a gathering task has one script and no `after`"
             );
-            FileSource::Script(self.script(&template.scripts[0], version)?)
+            FileSource::Script(own(&template.scripts[0])?)
         } else if let Some(from) = gathered {
             FileSource::Gathered(from.to_string())
         } else {
@@ -239,9 +235,10 @@ impl Catalogue {
                 FileSet::Script(script) => FileSource::Script(self.script(script, version)?),
             }
         };
-        let scripts = |list: &[PathBuf]| -> Result<Vec<PathBuf>> {
-            list.iter().map(|s| self.script(s, version)).collect()
-        };
+        let scripts =
+            |list: &[PathBuf]| -> Result<Vec<PathBuf>> { list.iter().map(&own).collect() };
+        let mut python_path = self.libraries.get(&version).cloned().unwrap_or_default();
+        python_path.extend(block.iter().map(|folder| folder.join(BLOCK_SCRIPTS)));
         let output = project.output.clone().unwrap_or_else(|| "_Output".into());
         let task = Task {
             name: format!("{project_name}: {task_name}"),
@@ -252,7 +249,7 @@ impl Catalogue {
             } else {
                 scripts(&template.scripts)?
             },
-            python_path: self.libraries.get(&version).cloned().unwrap_or_default(),
+            python_path,
             after: scripts(&template.after)?,
             open: template.open,
             revit_version: Some(version),
@@ -267,6 +264,7 @@ impl Catalogue {
                 root: project.root.clone(),
                 output: in_root(&output).join(task_name),
                 library: self.library.clone(),
+                block: block.clone(),
                 values,
                 chain: None,
                 outputs: Default::default(),
@@ -275,4 +273,21 @@ impl Catalogue {
         task.validate()?;
         Ok(task)
     }
+}
+
+/// The script for a Revit version: `folder/2027/name.py` if there is one, otherwise
+/// `folder/name.py`.
+fn script_in(root: &Path, script: &Path, version: u16) -> Result<PathBuf> {
+    ensure!(
+        is_inside(script),
+        "scripts are named relative to the library: {}",
+        script.display()
+    );
+    let plain = root.join(script);
+    let own = script
+        .file_name()
+        .map(|name| plain.with_file_name(version.to_string()).join(name));
+    let chosen = own.filter(|p| p.is_file()).unwrap_or(plain);
+    ensure!(chosen.is_file(), "script not found: {}", chosen.display());
+    Ok(chosen)
 }
