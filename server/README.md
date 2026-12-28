@@ -315,8 +315,8 @@ and run code on the Revit machine.
 As started, the server can be reached from its own machine only. To let others on the same network use it:
 
 1. Start it with `--listen 0.0.0.0:8740`.
-2. Have an administrator allow the port through Windows Firewall. Neither the server nor any installer does this
-   for you. In PowerShell run as administrator:
+2. Have an administrator allow the port through Windows Firewall. Neither the server nor an installer does this
+   for you; only `remote\setup-task.ps1` does, and only if given `-Lan`. In PowerShell run as administrator:
 
    ```powershell
    New-NetFirewallRule -DisplayName "RBP task server" -Direction Inbound -Protocol TCP -LocalPort 8740 `
