@@ -51,7 +51,6 @@ export function StatusPage() {
     && <Console key={console_.key} watched={console_.watched} close={() => setConsole(null)} />;
 
   const waiting = status ? [...status.running, ...status.queued] : [];
-  const busy = waiting.map((r) => r.task);
   const session = waiting.find((r) => r.session);
   const sessionScriptSent = () => {
     const file = session?.files.find((f) => f.log_folder);
@@ -181,7 +180,7 @@ export function StatusPage() {
             <ul>
               {projects.length
                 ? projects.map((p) => (
-                  <ProjectRow key={p.name} project={p} busy={busy} act={act} open={projects.length === 1}
+                  <ProjectRow key={p.name} project={p} act={act} open={projects.length === 1}
                               flows={flows} inSession={!!session} />))
                 : <li className="soft line">There are no project files yet.</li>}
             </ul>

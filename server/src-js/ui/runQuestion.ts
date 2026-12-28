@@ -1,6 +1,6 @@
 // What is asked before something is run: which files, and whether models change.
 
-import { send } from "./api";
+import { read, send } from "./api";
 import { confirmed, tell } from "./dialog";
 
 export interface Check {
@@ -17,20 +17,44 @@ export interface Plan {
   steps: { task: string }[];
   title: string;
   confirm: string;
-  /** Said first, e.g. that it is already running. */
-  warning?: string;
   name?: (task: string) => string;
 }
 
 export const CHANGES = "This changes models: files are saved, synchronised or moved.";
 
-/** One item for each step, and a warning if any of them changes models. */
-export function question(checks: Check[], name: (task: string) => string = (task) => task):
-  { warning?: string; items: { text: string; changes: boolean }[] } {
+export interface Item {
+  text: string;
+  changes: boolean;
+  /** The names, where they are known before running, and how many more there are. */
+  files: string[];
+  more: number;
+}
+
+/** One item for each step, and a warning if something is doubled or any step changes models. */
+export function question(checks: Check[], name: (task: string) => string = (task) => task, doubled = ""):
+  { warning?: string; items: Item[] } {
   const items = checks.map((c) => ({
     text: `${name(c.task)}: ${c.files ?? "files not known"}`, changes: !!c.changes_models,
+    files: c.preview,
+    // the server says "12 files" when it knows them, and sends only so many names
+    more: Math.max(0, (parseInt(c.files ?? "", 10) || 0) - c.preview.length),
   }));
-  return { ...(items.some((i) => i.changes) ? { warning: CHANGES } : {}), items };
+  const warning = [doubled, items.some((i) => i.changes) ? CHANGES : ""].filter((part) => !!part).join("\n");
+  return { ...(warning ? { warning } : {}), items };
+}
+
+/** What to say if some of it is queued or running already; "" if none is. */
+export function doubled(
+  runs: { task: string }[], project: string, tasks: string[], name: (task: string) => string = (task) => task,
+): string {
+  const found = [...new Set(tasks)].filter((task) => runs.some((r) => r.task === `${project}: ${task}`));
+  return found.length ? `ALREADY queued or running on this project: ${found.map(name).join(", ")}.` : "";
+}
+
+/** Asked at the time, as the page may not know, or not have looked lately. */
+export async function waitingRuns(): Promise<{ task: string }[]> {
+  const status = await read<{ running: { task: string }[]; queued: { task: string }[] }>("/api/status").catch(() => null);
+  return status ? [...status.running, ...status.queued] : [];
 }
 
 /** What would stop it, one line each. */
@@ -55,11 +79,11 @@ export async function mayRun(plan: Plan, found?: (checks: Check[]) => void): Pro
     await tell("It cannot be run yet", wrong.join("\n"));
     return false;
   }
-  const asked = question(checks, plan.name);
+  const tasks = plan.steps.map((s) => s.task);
+  const asked = question(checks, plan.name, doubled(await waitingRuns(), plan.project, tasks, plan.name));
   return confirmed({
     title: plan.title,
     ...asked,
-    ...(plan.warning ? { body: plan.warning } : {}),
     confirm: plan.confirm,
     danger: !!asked.warning,
   });

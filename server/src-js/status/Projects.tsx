@@ -10,20 +10,18 @@ import type { Chain, Project, SavedFlow, Task } from "./types";
 
 interface Props {
   project: Project;
-  busy: string[]; // names of the runs queued or running
   act: Act;
   flows: SavedFlow[];
   inSession: boolean;
 }
 
-function TaskRow({ project, task, busy, act }: Props & { task: Task }) {
+function TaskRow({ project, task, act }: Props & { task: Task }) {
   const title = task.title || task.name;
   const names = useNames();
   const run = async () => {
-    const warning = busy.includes(`${project.name}: ${task.name}`) ? "It is ALREADY queued or running." : "";
     const plan = {
       project: project.name, steps: [{ task: task.name }], title: `Run "${title}" on "${project.name}"?`,
-      confirm: "Run", warning, name: () => title,
+      confirm: "Run", name: () => title,
     };
     if (await mayRun(plan)) void act(`${projectUrl(project.name)}/tasks/${encodeURIComponent(task.name)}/run`);
   };
@@ -38,17 +36,16 @@ function TaskRow({ project, task, busy, act }: Props & { task: Task }) {
   );
 }
 
-function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
+function ChainRow({ project, chain, act }: Props & { chain: Chain }) {
   const [skipped, setSkipped] = useState<number[]>([]); // places in the chain, as a task may be in it twice
   const names = useNames();
   const run = async () => {
     const skip = chain.tasks.flatMap((_, i) => (skipped.includes(i) ? [i + 1] : []));
     const steps = chain.tasks.filter((_, i) => !skipped.includes(i));
     if (!steps.length) return tell("Every step is switched off.");
-    const running = steps.some((name) => busy.includes(`${project.name}: ${name}`));
     const plan = {
       project: project.name, steps: steps.map((task) => ({ task })), title: `Run "${chain.name}" on "${project.name}"?`,
-      confirm: "Run flow", name: names.title, warning: running ? "Some of it is ALREADY queued or running." : "",
+      confirm: "Run flow", name: names.title,
     };
     if (await mayRun(plan)) {
       void act(`${projectUrl(project.name)}/chains/${encodeURIComponent(chain.name)}/run`, { skip });

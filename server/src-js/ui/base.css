@@ -45,6 +45,8 @@ dialog h2 { margin: 0 0 .5rem; font-size: 1.1rem; }
 dialog p { white-space: pre-line; max-height: 50vh; overflow-y: auto; }
 dialog ol { padding-left: 1.4rem; max-height: 45vh; overflow-y: auto; }
 dialog li { margin-bottom: .3rem; }
+dialog ol.one { list-style: none; padding-left: 0; }
+dialog ul { margin: .25rem 0; padding-left: 1rem; font-size: .85rem; }
 dialog .warning { border-left: 3px solid var(--bad); padding-left: .6rem; font-weight: 600; }
 dialog label { display: flex; flex-direction: column; gap: .25rem; }
 dialog .answers { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; margin-top: 1.25rem; }

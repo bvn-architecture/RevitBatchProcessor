@@ -18,7 +18,8 @@ use crate::provider;
 use crate::task::{FileSource, Task, Worksets};
 
 /// The most file names a check returns for a step.
-const PREVIEW: usize = 20;
+/// As many file names as a check gives: enough to read through before agreeing to a run.
+const PREVIEW: usize = 500;
 
 type Failure = (StatusCode, String);
 
@@ -81,7 +82,7 @@ struct StepCheck {
     /// Why the flow cannot run.
     problems: Vec<String>,
     files: Option<String>,
-    /// The first few, where they are known before running.
+    /// Their names, where they are known before running.
     preview: Vec<PathBuf>,
 }
 

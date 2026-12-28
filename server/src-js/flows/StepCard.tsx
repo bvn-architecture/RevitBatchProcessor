@@ -132,7 +132,8 @@ export function StepCard(props: Props) {
         {check?.files && (
           <details>
             <summary className="soft">{check.files}</summary>
-            {check.preview.map((file) => <div key={file} className="soft path">{file}</div>)}
+            {check.preview.slice(0, 20).map((file) => <div key={file} className="soft path">{file}</div>)}
+            {check.preview.length > 20 && <div className="soft">and more; Run lists them all</div>}
           </details>
         )}
         {(check?.problems || []).map((problem) => <div key={problem} className="bad path">{problem}</div>)}

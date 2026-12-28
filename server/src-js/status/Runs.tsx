@@ -5,7 +5,7 @@ import type { Act } from "./actions";
 import { elapsed, fileName, words } from "./format";
 import { read } from "../ui/api";
 import { cause, shortPaths } from "../ui/cause";
-import { CHANGES } from "../ui/runQuestion";
+import { CHANGES, doubled, waitingRuns } from "../ui/runQuestion";
 import { useNames } from "./titles";
 import { duration, ordered, outcome, parts, unsuccessfulFiles, when } from "./summary";
 import type { FileReport, Request, Run } from "./types";
@@ -152,8 +152,11 @@ function Again({ run, act }: { run: Run; act: Act }) {
       count ? `Files: ${count}` : "The files are chosen when it runs.",
       run.chain ? "Only this step of the flow is run." : "",
     ];
-    const warning = !blocks ? "Could not check whether this changes models."
-      : changes ? `${CHANGES} Running it again can apply a change twice.` : "";
+    const warning = [
+      doubled(await waitingRuns(), parts(run).project, [task], names.title),
+      !blocks ? "Could not check whether this changes models."
+        : changes ? `${CHANGES} Running it again can apply a change twice.` : "",
+    ].filter((l) => !!l).join("\n");
     const question = {
       title: `${text}: "${names.run(run)}"?`, body: lines.filter((l) => !!l).join("\n"),
       ...(warning ? { warning } : {}),

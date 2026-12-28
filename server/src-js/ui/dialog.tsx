@@ -12,7 +12,7 @@ export interface Question {
   /** Said apart and marked, e.g. that models change. */
   warning?: string;
   /** A numbered list; `changes` marks those which change models. */
-  items?: { text: string; changes: boolean }[];
+  items?: { text: string; changes: boolean; files?: string[]; more?: number }[];
   /** What the button which goes ahead says. */
   confirm: string;
   /** Defaults to "Cancel". `null` for something only to be read. */
@@ -79,9 +79,21 @@ function Dialog({ open }: { open: Open }) {
         {question.warning && <p className="warning bad">{question.warning}</p>}
         {question.body && <p className="path">{question.body}</p>}
         {question.items && (
-          <ol>
+          <ol className={question.items.length === 1 ? "one" : ""}>
             {question.items.map((item, i) => (
-              <li key={i} className="path">{item.text} {item.changes && <Changes />}</li>
+              <li key={i} className="path">
+                {item.text} {item.changes && <Changes />}
+                {!!item.files?.length && (
+                  // open where it matters and is short enough to read at a glance
+                  <details open={item.changes && item.files.length <= 10}>
+                    <summary className="soft">Show the files</summary>
+                    <ul>
+                      {item.files.map((file) => <li key={file}>{file}</li>)}
+                      {!!item.more && <li className="soft">and {item.more} more</li>}
+                    </ul>
+                  </details>
+                )}
+              </li>
             ))}
           </ol>
         )}
