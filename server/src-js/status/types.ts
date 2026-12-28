@@ -29,6 +29,8 @@ export interface Run {
   files: FileReport[];
   list_log: boolean;
   after_log: boolean;
+  /** Set once the run is over. */
+  finished_ms?: number;
   /** What a queued run waits for. */
   waiting?: string;
   chain?: { name: string; step: number; of: number } | null;

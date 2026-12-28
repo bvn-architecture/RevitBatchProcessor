@@ -49,6 +49,7 @@ function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
       </div>
       {chain.error ? <pre className="error">{chain.error}</pre> : (
         <div className="soft">
+          Steps to run:{" "}
           {chain.tasks.map((name, i) => (
             <label key={i}>
               <input type="checkbox" checked={!skipped.includes(i)}
@@ -63,7 +64,7 @@ function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
   );
 }
 
-export function ProjectRow(props: Props) {
+export function ProjectRow(props: Props & { open: boolean }) {
   const { project, act } = props;
   const startSession = () => {
     const file = (prompt(`Open which file of "${project.name}"? Relative to ${project.root}`) || "").trim();
@@ -71,19 +72,21 @@ export function ProjectRow(props: Props) {
   };
   return (
     <li>
-      <div className="row">
-        <strong>{project.name}</strong>
-        <span className="soft path">{project.root ? `Revit ${project.revit_version} · ${project.root}` : ""}</span>
-        <span>
-          <a href={`/settings?project=${encodeURIComponent(project.name)}`}>Settings</a>{" "}
+      <details open={props.open}>
+        <summary>
+          <strong>{project.name}</strong> {project.error && <span className="error">error</span>}
+        </summary>
+        <div className="soft path">{project.root ? `Revit ${project.revit_version} · ${project.root}` : ""}</div>
+        <div className="bar">
           {!project.error && <button onClick={startSession}>Live session…</button>}
-        </span>
-      </div>
-      {project.error && <pre className="error">{project.error}</pre>}
-      <ul>
-        {project.tasks.map((task) => <TaskRow key={task.name} {...props} task={task} />)}
-        {project.chains.map((chain) => <ChainRow key={"chain " + chain.name} {...props} chain={chain} />)}
-      </ul>
+          <a href={`/settings?project=${encodeURIComponent(project.name)}`}>Settings</a>
+        </div>
+        {project.error && <pre className="error">{project.error}</pre>}
+        <ul>
+          {project.tasks.map((task) => <TaskRow key={task.name} {...props} task={task} />)}
+          {project.chains.map((chain) => <ChainRow key={"chain " + chain.name} {...props} chain={chain} />)}
+        </ul>
+      </details>
     </li>
   );
 }

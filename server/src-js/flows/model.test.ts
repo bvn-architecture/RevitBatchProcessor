@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type Block, changed, earlier, gatherer, insert, matching, move, saved } from "./model";
+import { type Block, changed, earlier, gatherer, insert, matching, move, saved, unsaved } from "./model";
 
 const block = (name: string, more: Partial<Block> = {}): Block => ({
   name, uses_files: "families", worksets: "close_all", instances: 1, per_file_s: 60,
@@ -28,6 +28,13 @@ describe("steps", () => {
     expect(changed(flow, "f ", [{ task: "a", off: true }])).toBe(false);
     expect(changed(flow, "g", [{ task: "a" }])).toBe(true);
     expect(changed(null, "f", [])).toBe(true);
+  });
+
+  it("has nothing to lose on an empty new flow", () => {
+    expect(unsaved(null, "", [])).toBe(false);
+    expect(unsaved(null, "", [{ task: "a" }])).toBe(true);
+    expect(unsaved({ name: "f", saved: true, steps: [{ task: "a" }] }, "f", [])).toBe(true);
+    expect(unsaved({ name: "f", saved: true, steps: [{ task: "a" }] }, "f", [{ task: "a" }])).toBe(false);
   });
 
   it("finds the earlier step which gathers a block's files, if it is on", () => {

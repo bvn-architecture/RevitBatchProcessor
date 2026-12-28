@@ -68,6 +68,10 @@ export const changed = (loaded: Flow | null, name: string, steps: Step[]): boole
   !loaded || loaded.name !== name.trim()
   || JSON.stringify(loaded.steps.map(saved)) !== JSON.stringify(steps.map(saved));
 
+/** Whether leaving the page's steps would lose something. */
+export const unsaved = (loaded: Flow | null, name: string, steps: Step[]): boolean =>
+  (!!loaded || steps.length > 0) && changed(loaded, name, steps);
+
 let keys = 0;
 
 export const onPage = (step: Step): Step => ({ ...step, key: ++keys });

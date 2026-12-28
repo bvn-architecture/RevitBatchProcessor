@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { message, projectUrl, read, send } from "../ui/api";
 import { PageTitle } from "../ui/PageTitle";
 import { BlockList } from "./BlockList";
-import { type Block, changed, type Check, type Flow, insert, move, onPage, saved, type Step } from "./model";
+import { type Block, changed, type Check, type Flow, insert, move, onPage, saved, type Step, unsaved } from "./model";
 import { StepCard } from "./StepCard";
 import "./style.css";
 
@@ -46,6 +46,14 @@ export function FlowsPage() {
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  const dirty = unsaved(loaded, name, steps);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   /** Anything which needs the token. The response, or null if it failed. */
   const request = async (method: string, url: string, body?: unknown): Promise<Response | null> => {
@@ -106,10 +114,13 @@ export function FlowsPage() {
     const skip = steps.flatMap((s, i) => (s.off ? [i + 1] : [])); // by number, from 1
     const going = steps.filter((s) => !s.off).map((s) => title(s.task));
     if (!going.length) return say("Every step is switched off.");
-    const unsaved = changed(loaded, name, steps);
-    if (unsaved && !await save()) return;
-    const flow = unsaved ? name.trim() : loaded!.name;
-    if (!confirm(`Run "${flow}" on "${project}"?\n\nSteps: ${going.join(" → ")}`)) return;
+    const edited = changed(loaded, name, steps);
+    const flow = edited ? name.trim() : loaded!.name;
+    if (!flow) return say("Give the flow a name.");
+    // asked before anything is saved, so that saying no leaves the saved flow as it was
+    const what = edited ? `Save "${flow}" and run it` : `Run "${flow}"`;
+    if (!confirm(`${what} on "${project}"?\n\nSteps: ${going.join(" → ")}`)) return;
+    if (edited && !await save()) return;
     const url = `${projectUrl(project)}/flows/${encodeURIComponent(flow)}/run`;
     if (await request("POST", url, { skip })) say("Queued. Follow it on the status page.", true);
   };
@@ -130,6 +141,7 @@ export function FlowsPage() {
         <label>Flow{" "}
           <select value={loaded?.name ?? ""} onChange={(e) => {
             const flow = flows.find((f) => f.name === e.target.value) ?? null;
+            if (dirty && !confirm("Leave without saving the changes?")) return;
             load(flow);
             if (flow?.error) say(flow.error);
           }}>
@@ -150,6 +162,7 @@ export function FlowsPage() {
             {projects.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
           </select>
         </label>
+        {dirty && <span className="soft">Not saved yet.</span>}
         {project && <a href={`/settings?project=${encodeURIComponent(project)}`}>Its settings</a>}
       </div>
       <div className="columns">

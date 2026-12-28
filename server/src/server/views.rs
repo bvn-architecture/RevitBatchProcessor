@@ -64,6 +64,9 @@ pub struct RunView {
     pub list_log: bool,
     /// There is output of `after` scripts to show.
     pub after_log: bool,
+    /// When a finished run ended, in milliseconds since 1970: when its report was last saved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finished_ms: Option<u64>,
     /// What a queued run waits for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting: Option<String>,
@@ -78,6 +81,10 @@ impl RunView {
         Self {
             list_log: work.join(runner::LIST_LOG).is_file(),
             after_log: work.join(runner::AFTER_LOG).is_file(),
+            finished_ms: match entry.report.state {
+                RunState::Queued | RunState::Running => None,
+                _ => saved_ms(&work.join("report.json")),
+            },
             waiting: None,
             id: id.to_string(),
             report: entry.report.clone(),
@@ -155,4 +162,10 @@ pub(super) struct Status {
 struct Revit {
     in_use: usize,
     limit: usize,
+}
+
+fn saved_ms(file: &Path) -> Option<u64> {
+    let saved = std::fs::metadata(file).ok()?.modified().ok()?;
+    let since = saved.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
 }

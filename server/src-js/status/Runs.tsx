@@ -1,5 +1,8 @@
+import { type ReactNode, useEffect, useState } from "react";
+
 import type { Act } from "./actions";
 import { elapsed, fileName, words } from "./format";
+import { duration, ordered, outcome, when } from "./summary";
 import type { FileReport, Request, Run } from "./types";
 
 export type ShowConsole = (run: Run, log: FileReport | "list" | "after") => void;
@@ -53,7 +56,9 @@ function RunningFile({ run, file, show }: { run: Run; file: FileReport; show: Sh
   );
 }
 
-export function Current({ run, act, show }: { run: Run; act: Act; show: ShowConsole }) {
+/** `console` is the log of this run which is open, if one is. */
+export function Current({ run, act, show, console }:
+  { run: Run; act: Act; show: ShowConsole; console: ReactNode }) {
   const done = run.files.filter((f) => !["pending", "running"].includes(f.state)).length;
   const failed = run.files.filter((f) => !["pending", "running", "succeeded"].includes(f.state)).length;
   return (
@@ -71,6 +76,8 @@ export function Current({ run, act, show }: { run: Run; act: Act; show: ShowCons
       {/* several, if several instances of Revit are at work */}
       {run.files.map((file, i) => file.state === "running"
         && <RunningFile key={i} run={run} file={file} show={show} />)}
+      {/* here and not under its file, which leaves this list when it finishes */}
+      {console}
     </>
   );
 }
@@ -108,13 +115,33 @@ function Again({ run, act }: { run: Run; act: Act }) {
   );
 }
 
-export function RecentRun({ run, act, show }: { run: Run; act: Act; show: ShowConsole }) {
+interface RecentProps {
+  run: Run;
+  act: Act;
+  show: ShowConsole;
+  /** The log which is open, if it is of this run: `files/0`, `list` or `after`. */
+  watching: string | null;
+  console: ReactNode;
+}
+
+export function RecentRun({ run, act, show, watching, console }: RecentProps) {
+  const [open, setOpen] = useState(false);
+  // a run which finishes while its log is read stays open
+  useEffect(() => {
+    if (watching) setOpen(true);
+  }, [watching]);
+  const { text, bad } = outcome(run);
   return (
-    <li>
-      <details>
+    <li className={bad ? "run unsuccessful" : "run"}>
+      <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>
-          {run.task} — <StateText state={run.state} />
-          <span className="soft"> {new Date(Number(run.id)).toLocaleString()}</span>
+          <span className="summary">
+            <StateText state={run.state} />
+            <span className="path">{run.task}</span>
+            <span className={bad ? "bad" : "soft"}>{text}</span>
+            <span className="soft">{duration(run)}</span>
+            <span className="soft">{when(Number(run.id))}</span>
+          </span>
         </summary>
         {run.message && <pre>{run.message}</pre>}
         {run.chain && <div className="soft">{chainText(run.chain)}</div>}
@@ -124,14 +151,23 @@ export function RecentRun({ run, act, show }: { run: Run; act: Act; show: ShowCo
           ? <ul>{run.session.requests.map((r) => <RequestRow key={r.number} request={r} project={run.session!.project} />)}</ul>
           : <Again run={run} act={act} />}
         <OutsideButtons run={run} show={show} />
+        {(watching === "list" || watching === "after") && console}
         <ul>
-          {run.files.map((file, i) => (
-            <li key={i}>
-              <div className="row"><span className="path">{file.path}</span><StateText state={file.state} /></div>
+          {ordered(run.files).map(({ file, index }) => (
+            <li key={index}>
+              <div className="row">
+                <span className="path">
+                  <strong>{fileName(file.path)}</strong> <span className="soft">{file.path}</span>
+                </span>
+                <span>
+                  <StateText state={file.state} />{" "}
+                  <ConsoleButton run={run} file={file} show={show} />
+                </span>
+              </div>
               {file.message && <pre>{file.message}</pre>}
               {file.log_folder && file.state !== "succeeded"
                 && <div className="soft path">Logs: {file.log_folder}</div>}
-              <ConsoleButton run={run} file={file} show={show} />
+              {watching === `files/${index}` && console}
             </li>
           ))}
         </ul>

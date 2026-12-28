@@ -17,7 +17,8 @@ const authorization = (): Record<string, string> => {
   return token ? { Authorization: "Bearer " + token } : {};
 };
 
-export const get = (url: string): Promise<Response> => fetch(url, { headers: authorization() });
+export const get = (url: string, signal?: AbortSignal): Promise<Response> =>
+  fetch(url, { headers: authorization(), ...(signal ? { signal } : {}) });
 
 /** What the server holds, or an error which says what to tell the person. */
 export async function read<T>(url: string): Promise<T> {

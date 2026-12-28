@@ -1,4 +1,20 @@
-.status-page { max-width: 56rem; }
+.status-page { max-width: 76rem; }
+.status-page .columns { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 2rem; align-items: start; }
+@media (max-width: 60rem) { .status-page .columns { grid-template-columns: minmax(0, 1fr); } }
+.status-page .banner { position: sticky; top: 0; z-index: 1; background: Canvas; border: 1px solid var(--bad);
+                       border-radius: 8px; padding: .5rem 1rem; }
+.status-page .notice { position: fixed; right: 1rem; bottom: 1rem; z-index: 1; margin: 0; background: Canvas;
+                       border: 1px solid var(--line); border-radius: 8px; padding: .5rem 1rem; }
+.status-page .notice:empty { display: none; }
+.status-page .stale { opacity: .55; }
+.status-page .run { border-left: 3px solid transparent; padding-left: .5rem; }
+.status-page .run.unsuccessful { border-left-color: var(--bad); }
+.status-page summary { display: flex; align-items: baseline; gap: .5rem; }
+.status-page summary::before { content: "▸"; }
+.status-page [open] > summary::before { content: "▾"; }
+.status-page .summary { flex: 1; min-width: 0; display: grid; column-gap: 1rem;
+                        grid-template-columns: 8rem minmax(10rem, 1fr) auto 5rem 9rem; }
+@media (max-width: 45rem) { .status-page .summary { grid-template-columns: 8rem minmax(0, 1fr); } }
 .status-page h2 { margin-top: 2rem; }
 .status-page .card { padding: 1rem; margin-bottom: .5rem; }
 .status-page .row { flex-wrap: wrap; }
