@@ -17,6 +17,7 @@ use crate::runner::RunnerConfig;
 use crate::slots::Slots;
 use crate::task::{FileSource, Task};
 
+mod about;
 mod blocks;
 mod console;
 mod flows;

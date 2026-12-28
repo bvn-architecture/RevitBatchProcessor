@@ -269,6 +269,7 @@ and run code on the Revit machine.
 | `POST /api/tasks` | Queue a task (the format below, with absolute paths) |
 | `GET /api/status?state=&since=&until=` | Running, queued and the 20 newest finished runs. With `state` (how a run ended, e.g. `failed`), `since` or `until` (milliseconds since 1970, `until` excluded): up to 100 which match, and `not_shown` for the older ones |
 | `GET /api/runs/{id}` | One run |
+| `GET /api/about` | The version of Revit Batch Processor in use |
 | `GET /api/host` | How many Revit processes are running (Windows) |
 | `POST /api/runs/{id}/cancel` | Cancel it |
 | `GET /api/runs/{id}/files/{n}/console?from=` | Console output of file `n`, counting from 0 |

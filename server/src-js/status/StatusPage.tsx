@@ -57,7 +57,7 @@ export function StatusPage() {
 
   return (
     <div className="page status-page">
-      <Header title="Revit batch tasks" />
+      <Header title="Status" />
       {problem && (
         <p className="banner bad" role="alert">
           {problem}{seen > 0 && ` Showing how things were at ${clock(seen)}.`}
