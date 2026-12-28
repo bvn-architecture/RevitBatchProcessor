@@ -73,8 +73,10 @@ begin
   LibraryPage := CreateInputDirPage(wpSelectDir, 'Script library',
     'Where are the scripts the server offers?',
     'The folder which holds _tasks, e.g. Samples\Flows\Server of SampleCodeRevitBatchProcessor. ' +
-    'Leave it empty to start without one; it can be changed later in server.json.', False, '');
+    'Keep the folder offered to start without any; it can be changed later in server.json.', False, '');
   LibraryPage.Add('');
+  { the page takes no empty answer }
+  LibraryPage.Values[0] := ExpandConstant('{#HomeFolder}\library');
 end;
 
 { The settings are written once, on the first start. After that the folder is not asked for. }
@@ -123,7 +125,7 @@ begin
   if CurStep <> ssPostInstall then
     Exit;
   Library := Trim(LibraryPage.Values[0]);
-  if Library <> '' then
+  if not FileExists(ExpandConstant('{#HomeFolder}\server.json')) then
     SaveStringToFile(ExpandConstant('{#HomeFolder}\library.txt'), Utf8Encode(Library), False);
   if not HasRbp() then
     SuppressibleMsgBox('Revit Batch Processor was not found. The task server needs it: install it before starting the server.',
