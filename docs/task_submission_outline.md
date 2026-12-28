@@ -166,7 +166,7 @@ prefix = rbp.value("view_prefix")
 **Live session** (next after 12 and 13, before 14 to 17) keeps a model open for testing scripts;
 see [its outline](live_session_outline.md).
 
-Scheduling (step 7 of [the plan](task_server_plan.md)) would start a project and task in the same way.
+Scheduling, which is not built, would start a project and task in the same way.
 
 ## Not included
 
