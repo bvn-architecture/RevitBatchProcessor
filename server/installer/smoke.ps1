@@ -15,8 +15,12 @@ New-Item -ItemType File (Join-Path $rbp "BatchRvt.exe") | Out-Null
 $source = Join-Path (Split-Path -Parent $PSScriptRoot) "scripts"
 Rename-Item $source "scripts.hidden"
 try {
-    $done = Start-Process $Setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
-    if ($done.ExitCode -ne 0) { throw "Setup ended with $($done.ExitCode)" }
+    $log = Join-Path $env:TEMP "rbp-setup.log"
+    $done = Start-Process $Setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=`"$log`"" -Wait -PassThru
+    if ($done.ExitCode -ne 0) {
+        if (Test-Path $log) { Get-Content $log | Select-Object -Last 40 }
+        throw "Setup ended with $($done.ExitCode)"
+    }
 
     $launcher = Start-Process powershell.exe -PassThru -ArgumentList `
         "-NoProfile -ExecutionPolicy Bypass -File `"$app\RbpTaskServer.ps1`" -NoBrowser"
