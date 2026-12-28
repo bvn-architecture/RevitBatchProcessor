@@ -410,3 +410,26 @@ Rules for the code: [`docs/task_server_coding_conventions.md`](../docs/task_serv
 ```
 cargo test
 ```
+
+## Code signing policy
+
+**Releases are not signed yet.** The plan is to sign them through the SignPath Foundation's programme for open
+source projects. Once the project has been accepted, this section will carry their credit:
+"Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org)".
+
+**What is signed:** only `rbp-server.exe` and the installer built from this repository, by the
+[installer workflow](../.github/workflows/task_server_installer.yml). Revit Batch Processor and Revit are not
+part of the installer and are not signed by this project.
+
+**Team roles**
+
+- Committers and reviewers: [@jchristel](https://github.com/jchristel)
+- Approvers, who approve each release for signing: [@jchristel](https://github.com/jchristel)
+
+Changes from anyone else are reviewed before they are merged.
+
+**Privacy:** This program will not transfer any information to other networked systems unless specifically
+requested by the user or the person installing or operating it. The server answers the browsers and tools which
+connect to it, and listens on its own machine only unless set otherwise. Scripts run by a task, and Revit and
+Revit Batch Processor themselves, are not covered: what they send is up to them.
