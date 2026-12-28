@@ -1,6 +1,8 @@
 // The calls both pages make, and the access token they carry. Watching may be open to the local
 // network; anything which changes something, or reads code, needs the token.
 
+import { ask } from "./dialog";
+
 const KEY = "token";
 
 export const hasToken = (): boolean => !!localStorage.getItem(KEY);
@@ -44,7 +46,10 @@ export async function send(
   type = "application/json",
 ): Promise<Sent | null> {
   if (!hasToken()) {
-    const token = (prompt("Access token, as printed when the server started:") || "").trim();
+    const token = (await ask({
+      title: "Access token", body: "It is printed when the server starts. This browser keeps it.",
+      field: { label: "Token", type: "password" }, confirm: "Use it",
+    }))?.trim();
     if (!token) return null;
     localStorage.setItem(KEY, token);
   }

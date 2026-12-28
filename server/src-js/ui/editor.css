@@ -2,13 +2,14 @@
 .editor-page { max-width: 62rem; }
 .editor-page h2 { margin: 0 0 .5rem; }
 .editor-page .columns { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
-.editor-page nav { flex: 1 1 11rem; }
-.editor-page form { flex: 4 1 26rem; min-width: 0; }
+.editor-page .columns > nav { flex: 1 1 11rem; }
+.editor-page form, .editor-page .columns > p { flex: 4 1 26rem; min-width: 0; }
+.editor-page .columns > p { margin: 0; }
 .editor-page ul { list-style: none; padding: 0; margin: 0 0 .75rem; }
-.editor-page nav li button { display: block; width: 100%; text-align: left; border: 0; background: none;
+.editor-page .columns nav li button { display: block; width: 100%; text-align: left; border: 0; background: none;
                              color: inherit; padding: .25rem .4rem; cursor: pointer; }
-.editor-page nav li button.bad { color: var(--bad); }
-.editor-page nav li button[aria-current="true"] { background: var(--line); }
+.editor-page .columns nav li button.bad { color: var(--bad); }
+.editor-page .columns nav li button[aria-current="true"] { background: var(--line); }
 .editor-page .name { display: block; margin-bottom: .5rem; }
 .editor-page .block { margin-bottom: .4rem; }
 .editor-page .block[open] { margin-bottom: 1.2rem; }

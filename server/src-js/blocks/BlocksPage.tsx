@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 
 import { get, message, projectUrl, read, send } from "../ui/api";
 import { Choices } from "../ui/Choices";
-import { PageTitle } from "../ui/PageTitle";
+import { confirmed, mayLoseChanges } from "../ui/dialog";
+import { Header } from "../ui/Header";
 import { openAll, Section } from "../ui/Section";
 import { type Form, mistake, type Source, sourceOf, type TaskFile, toForm, toTask, WORKSETS } from "./model";
 
@@ -129,7 +130,7 @@ export function BlocksPage() {
     return () => removeEventListener("beforeunload", warn);
   }, [changed]);
 
-  const mayLeave = () => !changed || confirm("Leave without saving the changes?");
+  const mayLeave = async () => !changed || await mayLoseChanges();
 
   const change = (part: Partial<Form>) => {
     setEditing((now) => now && { ...now, form: { ...now.form, ...part } });
@@ -157,7 +158,9 @@ export function BlocksPage() {
   };
 
   const remove = async () => {
-    if (!editing?.name || !confirm(`Delete the block "${editing.name}" and its copy of the scripts?`)) return;
+    if (!editing?.name) return;
+    const question = { title: `Delete the block "${editing.name}"?`, body: "Its copy of the scripts goes with it." };
+    if (!await confirmed({ ...question, confirm: "Delete", danger: true })) return;
     const sent = await send("DELETE", blockUrl(editing.name));
     if (!sent) return;
     if (!sent.ok) return setResult({ text: sent.error, good: false });
@@ -192,7 +195,7 @@ export function BlocksPage() {
 
   return (
     <div className="page editor-page">
-      <PageTitle title="Your blocks" href="/flows" link="Flow builder" />
+      <Header title="Blocks" />
       <p className="bad" role="alert">{problem}</p>
       <div className="columns">
         <nav>
@@ -201,12 +204,12 @@ export function BlocksPage() {
             {made.map((b) => (
               <li key={b.name}>
                 <button type="button" aria-current={editing?.name === b.name}
-                        onClick={() => { if (mayLeave()) void open(b.name); }}>{b.title || b.name}</button>
+                        onClick={async () => { if (await mayLeave()) void open(b.name); }}>{b.title || b.name}</button>
               </li>
             ))}
             {!made.length && <li className="soft">None yet.</li>}
           </ul>
-          <button type="button" onClick={() => { if (mayLeave()) startNew(); }}>+ new block</button>
+          <button type="button" onClick={async () => { if (await mayLeave()) startNew(); }}>+ new block</button>
         </nav>
         {!editing || !form ? (
           <p className="soft">
@@ -320,8 +323,8 @@ export function BlocksPage() {
               </Section>
             </div>
             <div className="bar">
-              <button type="submit">Save</button>
-              {editing.name && <button type="button" onClick={() => void remove()}>Delete</button>}
+              <button type="submit" className="primary">Save</button>
+              {editing.name && <button type="button" className="danger" onClick={() => void remove()}>Delete</button>}
               {changed && <span className="soft">Not saved yet.</span>}
               <span role="status" className={result.good ? "good" : "bad"}>{result.text}</span>
             </div>

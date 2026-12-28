@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { message, projectUrl, read, send } from "../ui/api";
-import { PageTitle } from "../ui/PageTitle";
+import { confirmed, mayLoseChanges } from "../ui/dialog";
+import { Header } from "../ui/Header";
 import { BlockList } from "./BlockList";
 import { type Block, changed, type Check, type Flow, insert, move, onPage, saved, type Step, unsaved } from "./model";
 import { StepCard } from "./StepCard";
@@ -101,7 +102,10 @@ export function FlowsPage() {
     const wanted = name.trim();
     if (!wanted) return say("Give the flow a name."), false;
     const existing = flows.find((f) => f.name === wanted);
-    if (existing?.saved && loaded?.name !== wanted && !confirm(`Replace the saved flow "${wanted}"?`)) return false;
+    if (existing?.saved && loaded?.name !== wanted
+        && !await confirmed({ title: `Replace the saved flow "${wanted}"?`, confirm: "Replace", danger: true })) {
+      return false;
+    }
     if (!await request("PUT", flowUrl(wanted), { steps: steps.map(saved) })) return false;
     setLoaded({ name: wanted, saved: true, steps: steps.map(saved) });
     await reload();
@@ -119,14 +123,16 @@ export function FlowsPage() {
     if (!flow) return say("Give the flow a name.");
     // asked before anything is saved, so that saying no leaves the saved flow as it was
     const what = edited ? `Save "${flow}" and run it` : `Run "${flow}"`;
-    if (!confirm(`${what} on "${project}"?\n\nSteps: ${going.join(" → ")}`)) return;
+    const question = { title: `${what} on "${project}"?`, body: `Steps: ${going.join(" → ")}`, confirm: what };
+    if (!await confirmed({ ...question, confirm: edited ? "Save and run" : "Run" })) return;
     if (edited && !await save()) return;
     const url = `${projectUrl(project)}/flows/${encodeURIComponent(flow)}/run`;
     if (await request("POST", url, { skip })) say("Queued. Follow it on the status page.", true);
   };
 
   const remove = async () => {
-    if (!loaded || !confirm(`Delete the flow "${loaded.name}"?`)) return;
+    if (!loaded) return;
+    if (!await confirmed({ title: `Delete the flow "${loaded.name}"?`, confirm: "Delete", danger: true })) return;
     if (!await request("DELETE", flowUrl(loaded.name))) return;
     load(null);
     await reload();
@@ -135,13 +141,13 @@ export function FlowsPage() {
 
   return (
     <div className="page flows-page">
-      <PageTitle title="Flows" href="/" link="Status and runs" />
+      <Header title="Flows" />
       <p className="bad" role="alert">{problem}</p>
       <div className="bar">
         <label>Flow{" "}
-          <select value={loaded?.name ?? ""} onChange={(e) => {
+          <select value={loaded?.name ?? ""} onChange={async (e) => {
             const flow = flows.find((f) => f.name === e.target.value) ?? null;
-            if (dirty && !confirm("Leave without saving the changes?")) return;
+            if (dirty && !await mayLoseChanges()) return;
             load(flow);
             if (flow?.error) say(flow.error);
           }}>
@@ -187,8 +193,8 @@ export function FlowsPage() {
           <div className="bar">
             <button disabled={!steps.length} onClick={() => void check()}>Check</button>
             <button disabled={!steps.length} onClick={() => void save()}>Save</button>
-            <button disabled={!steps.length} onClick={() => void run()}>Run</button>
-            <button disabled={!flows.find((f) => f.name === loaded?.name)?.saved}
+            <button className="primary" disabled={!steps.length} onClick={() => void run()}>Run</button>
+            <button className="danger" disabled={!flows.find((f) => f.name === loaded?.name)?.saved}
                     onClick={() => void remove()}>Delete</button>
             <span role="status" className={result.good ? "good" : "bad"}>{result.text}</span>
           </div>

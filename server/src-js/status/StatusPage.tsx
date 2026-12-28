@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { PageTitle } from "../ui/PageTitle";
+import { Header } from "../ui/Header";
 import { act as actor } from "./actions";
 import { Console, type Watched } from "./Console";
 import { STATES, statusUrl, type When } from "./filter";
@@ -57,7 +57,7 @@ export function StatusPage() {
 
   return (
     <div className="page status-page">
-      <PageTitle title="Revit batch tasks" href="/flows" link="Flow builder" />
+      <Header title="Revit batch tasks" />
       {problem && (
         <p className="banner bad" role="alert">
           {problem}{seen > 0 && ` Showing how things were at ${clock(seen)}.`}
@@ -135,7 +135,7 @@ export function StatusPage() {
         </main>
         {projects && (
           <aside>
-            <div className="row"><h2>Projects</h2><a href="/settings">Project settings</a></div>
+            <h2>Projects</h2>
             <ul>
               {projects.length
                 ? projects.map((p) => (

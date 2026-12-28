@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { message, projectUrl, read, send } from "../ui/api";
-import { PageTitle } from "../ui/PageTitle";
+import { mayLoseChanges } from "../ui/dialog";
+import { Header } from "../ui/Header";
 import { openAll } from "../ui/Section";
 import { type Chain, emptyForm, type Form, missing, mistake, type Project, type Task, toForm, toProject } from "./model";
 import { ChainsSection, FilesSection, ProjectSection, TasksSection, ValuesSection } from "./sections";
@@ -91,10 +92,10 @@ export function SettingsPage() {
     return () => removeEventListener("beforeunload", warn);
   }, [changed]);
 
-  const mayLeave = () => !changed || confirm("Leave without saving the changes?");
+  const mayLeave = async () => !changed || await mayLoseChanges();
 
-  const startNew = () => {
-    if (!mayLeave()) return;
+  const startNew = async () => {
+    if (!await mayLeave()) return;
     const form = emptyForm();
     setEditing({ name: null, revision: null, form, problems: [], kept: JSON.stringify(form) });
     setNewName("");
@@ -129,7 +130,7 @@ export function SettingsPage() {
 
   return (
     <div className="page editor-page">
-      <PageTitle title="Project settings" href="/" link="Status and runs" />
+      <Header title="Project settings" />
       <p className="bad" role="alert">{problem}</p>
       <div className="columns">
         <nav>
@@ -139,11 +140,11 @@ export function SettingsPage() {
               <li key={p.name}>
                 <button type="button" aria-current={editing?.name === p.name} className={p.error ? "bad" : ""}
                         title={p.error ?? undefined}
-                        onClick={() => { if (mayLeave()) void open(p.name); }}>{p.name}</button>
+                        onClick={async () => { if (await mayLeave()) void open(p.name); }}>{p.name}</button>
               </li>
             ))}
           </ul>
-          <button type="button" onClick={startNew}>+ new project</button>
+          <button type="button" onClick={() => void startNew()}>+ new project</button>
         </nav>
         {!editing ? <p className="soft">Choose a project, or make a new one.</p> : (
           <form autoComplete="off" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -166,7 +167,7 @@ export function SettingsPage() {
               <ChainsSection form={editing.form} change={change} chains={options.chains} warn={warning("chain")} />
             </div>
             <div className="bar">
-              <button type="submit">Save</button>
+              <button type="submit" className="primary">Save</button>
               {changed && <span className="soft">Not saved yet.</span>}
               <span role="status" className={result.good ? "good" : "bad"}>{result.text}</span>
             </div>

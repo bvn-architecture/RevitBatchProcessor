@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { projectUrl } from "../ui/api";
+import { ask, confirmed, tell } from "../ui/dialog";
 import type { Act } from "./actions";
 import type { Chain, Project, Task } from "./types";
 
@@ -11,10 +12,10 @@ interface Props {
 }
 
 function TaskRow({ project, task, busy, act }: Props & { task: Task }) {
-  const run = () => {
+  const run = async () => {
     const warning = busy.includes(`${project.name}: ${task.name}`) ? "It is ALREADY queued or running.\n\n" : "";
-    if (confirm(`${warning}Run "${task.name}" on "${project.name}"?\n\n`
-      + `Files: ${task.files}\nScripts: ${task.scripts.join(", ")}`)) {
+    const body = `${warning}Files: ${task.files}\nScripts: ${task.scripts.join(", ")}`;
+    if (await confirmed({ title: `Run "${task.name}" on "${project.name}"?`, body, confirm: "Run" })) {
       void act(`${projectUrl(project.name)}/tasks/${encodeURIComponent(task.name)}/run`);
     }
   };
@@ -31,13 +32,14 @@ function TaskRow({ project, task, busy, act }: Props & { task: Task }) {
 
 function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
   const [skipped, setSkipped] = useState<number[]>([]); // places in the chain, as a task may be in it twice
-  const run = () => {
+  const run = async () => {
     const skip = chain.tasks.flatMap((_, i) => (skipped.includes(i) ? [i + 1] : []));
     const steps = chain.tasks.filter((_, i) => !skipped.includes(i));
-    if (!steps.length) return alert("Every step is switched off.");
+    if (!steps.length) return tell("Every step is switched off.");
     const running = steps.some((name) => busy.includes(`${project.name}: ${name}`));
     const warning = running ? "Some of it is ALREADY queued or running.\n\n" : "";
-    if (confirm(`${warning}Run "${chain.name}" on "${project.name}"?\n\nSteps: ${steps.join(" → ")}`)) {
+    const body = `${warning}Steps: ${steps.join(" → ")}`;
+    if (await confirmed({ title: `Run "${chain.name}" on "${project.name}"?`, body, confirm: "Run chain" })) {
       void act(`${projectUrl(project.name)}/chains/${encodeURIComponent(chain.name)}/run`, { skip });
     }
   };
@@ -66,8 +68,11 @@ function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
 
 export function ProjectRow(props: Props & { open: boolean }) {
   const { project, act } = props;
-  const startSession = () => {
-    const file = (prompt(`Open which file of "${project.name}"? Relative to ${project.root}`) || "").trim();
+  const startSession = async () => {
+    const file = (await ask({
+      title: `Live session on "${project.name}"`, body: `Revit opens one file of ${project.root} and waits for scripts.`,
+      field: { label: "File, relative to that folder" }, confirm: "Open it",
+    }))?.trim();
     if (file) void act(`${projectUrl(project.name)}/session`, { file });
   };
   return (

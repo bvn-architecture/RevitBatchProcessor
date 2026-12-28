@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { get, hasToken, projectUrl } from "../ui/api";
+import { confirmed } from "../ui/dialog";
 import type { Act } from "./actions";
 import { fileName } from "./format";
 import { RequestRow } from "./Runs";
@@ -51,8 +52,12 @@ export function Session({ run, act, started }: Props) {
       <h2>Live session</h2>
       <div className="row">
         <strong>{info.project}: {fileName(info.file)}</strong>
-        <button onClick={() => {
-          if (confirm("End the session? Revit closes without saving.")) void act("/api/session/end");
+        <button className="danger" onClick={async () => {
+          const yes = await confirmed({
+            title: "End the session?", body: "Revit closes without saving.",
+            confirm: "End session", cancel: "Keep it open", danger: true,
+          });
+          if (yes) void act("/api/session/end");
         }}>End session</button>
       </div>
       <div className="soft">
@@ -64,7 +69,7 @@ export function Session({ run, act, started }: Props) {
         <input list="session-scripts" placeholder="script, e.g. checks/walls.py" size={40}
                value={script} onChange={(e) => setScript(e.target.value)} />
         <datalist id="session-scripts">{scripts.map((s) => <option key={s} value={s} />)}</datalist>{" "}
-        <button onClick={() => script.trim() && void runScript(script.trim())}>Run</button>{" "}
+        <button className="primary" onClick={() => script.trim() && void runScript(script.trim())}>Run</button>{" "}
         <label>
           <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> keep its changes
           to the model

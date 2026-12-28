@@ -4,7 +4,34 @@ body { font: 15px/1.5 system-ui, sans-serif; margin: 8px; }
 .page { margin: 0 auto; padding: 1.5rem; }
 h1 { font-size: 1.3rem; }
 h2 { font-size: 1rem; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
+a { color: var(--busy); }
+:focus-visible { outline: 2px solid var(--busy); outline-offset: 2px; }
+
+/* `:where` keeps these weak, so that a button drawn as something else stays so */
+button { padding: .25rem .75rem; border: 1px solid var(--line-strong); border-radius: 6px;
+         background: var(--button); color: inherit; cursor: pointer; }
+button:where(:hover:not(:disabled)) { background: var(--button-hover); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+button.danger { border-color: var(--bad); color: var(--bad); }
+
+.header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem 1.5rem;
+          border-bottom: 1px solid var(--line); padding-bottom: .5rem; margin-bottom: 1rem; }
+.header h1 { margin: 0; }
+.header nav { display: flex; flex-wrap: wrap; gap: .25rem; }
+.header nav a { padding: .25rem .7rem; border-radius: 6px; color: inherit; text-decoration: none; }
+.header nav a:hover { background: var(--button); }
+.header nav a[aria-current] { background: var(--button-hover); font-weight: 600; }
+
+dialog { width: min(32rem, calc(100vw - 3rem)); border: 1px solid var(--line-strong); border-radius: 10px;
+         padding: 1.25rem; background: Canvas; color: CanvasText; }
+dialog::backdrop { background: var(--backdrop); }
+dialog h2 { margin: 0 0 .5rem; font-size: 1.1rem; }
+dialog p { white-space: pre-line; max-height: 50vh; overflow-y: auto; }
+dialog label { display: flex; flex-direction: column; gap: .25rem; }
+dialog .answers { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; margin-top: 1.25rem; }
 summary { cursor: pointer; }
 .card { border: 1px solid var(--line); border-radius: 8px; }
 .row { display: flex; justify-content: space-between; gap: 1rem; }

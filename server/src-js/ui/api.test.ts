@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { send, takeTokenFromAddress } from "./api";
 
+vi.mock("./dialog", () => ({ ask: async () => null })); // the person says no
+
 // Node's own localStorage hides the one of the test's browser
 beforeEach(() => {
   const kept = new Map<string, string>();
@@ -37,7 +39,6 @@ describe("the token", () => {
   });
 
   it("is asked for, and nothing is sent without it", async () => {
-    vi.stubGlobal("prompt", () => "");
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     expect(await send("POST", "/api/x")).toBeNull();

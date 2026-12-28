@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 
+import { confirmed } from "../ui/dialog";
 import type { Act } from "./actions";
 import { elapsed, fileName, words } from "./format";
 import { duration, ordered, outcome, when } from "./summary";
@@ -14,8 +15,12 @@ const chainText = (chain: { name: string; step: number; of: number }) =>
 
 export function CancelButton({ run, act }: { run: Run; act: Act }) {
   return (
-    <button onClick={() => {
-      if (confirm(`Cancel "${run.task}"?`)) void act(`/api/runs/${run.id}/cancel`);
+    <button className="danger" onClick={async () => {
+      const yes = await confirmed({
+        title: `Cancel "${run.task}"?`, body: "Files not yet finished are left undone.",
+        confirm: "Cancel run", cancel: "Keep it", danger: true,
+      });
+      if (yes) void act(`/api/runs/${run.id}/cancel`);
     }}>Cancel</button>
   );
 }
@@ -103,8 +108,12 @@ export function RequestRow({ request, project }: { request: Request; project: st
 function Again({ run, act }: { run: Run; act: Act }) {
   const failed = run.files.filter((f) => f.state !== "succeeded").length;
   const again = (text: string, failed_only: boolean) => (
-    <button onClick={() => {
-      if (confirm(`${text}: "${run.task}"?`)) void act(`/api/runs/${run.id}/again`, { failed_only });
+    <button onClick={async () => {
+      const count = failed_only ? failed : run.files.length;
+      const yes = await confirmed({
+        title: `${text}: "${run.task}"?`, body: count ? `Files: ${count}` : "", confirm: "Run",
+      });
+      if (yes) void act(`/api/runs/${run.id}/again`, { failed_only });
     }}>{text}</button>
   );
   return (

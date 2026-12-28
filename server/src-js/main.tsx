@@ -9,13 +9,14 @@ import { FlowsPage } from "./flows/FlowsPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { StatusPage } from "./status/StatusPage";
 import { takeTokenFromAddress } from "./ui/api";
+import { DialogHost } from "./ui/dialog";
 
 takeTokenFromAddress();
 const PAGES: Record<string, [title: string, Page: () => React.JSX.Element]> = {
   "/flows": ["Flows", FlowsPage],
-  "/blocks": ["Your blocks", BlocksPage],
+  "/blocks": ["Blocks", BlocksPage],
   "/settings": ["Project settings", SettingsPage],
 };
 const [title, Page] = PAGES[location.pathname] ?? [null, StatusPage];
 if (title) document.title = `${title} · RBP task server`;
-createRoot(document.getElementById("root")!).render(<StrictMode><Page /></StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><Page /><DialogHost /></StrictMode>);
