@@ -15,7 +15,8 @@
 #define AppName "RBP Task Server"
 #define HomeFolder "{localappdata}\RbpTaskServer"
 #define PowerShell "{sys}\WindowsPowerShell\v1.0\powershell.exe"
-#define Launch "-NoProfile -ExecutionPolicy Bypass -File ""{app}\RbpTaskServer.ps1"""
+; in single quotes, so that the doubled quotes reach the sections below as they are
+#define Launch '-NoProfile -ExecutionPolicy Bypass -File ""{app}\RbpTaskServer.ps1""'
 
 [Setup]
 ; never reused: it is how Windows knows an upgrade from a second copy
