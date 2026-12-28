@@ -40,8 +40,6 @@ WizardStyle=modern
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-; Revit needs a desktop, so this is at logon, not a service
-Name: "atlogon"; Description: "Start the task server when I log on"; Flags: unchecked
 
 [Files]
 Source: "..\target\release\rbp-server.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -58,7 +56,6 @@ Name: "{group}\{#AppName}"; Filename: "{#Exe}"; Parameters: "--installed"; Worki
 Name: "{group}\{#AppName} settings and data"; Filename: "{#HomeFolder}"
 Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{#Exe}"; Parameters: "--installed"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{userstartup}\{#AppName}"; Filename: "{#Exe}"; Parameters: "--installed --no-browser"; WorkingDir: "{app}"; Flags: runminimized; Tasks: atlogon
 
 [Dirs]
 Name: "{#HomeFolder}"; Flags: uninsneveruninstall

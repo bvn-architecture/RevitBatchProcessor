@@ -102,7 +102,7 @@ Tried with Revit 2026.1 in viewer mode and RBP v1.13.0-beta.
 | Fake `BatchRvt` and automated tests | Done | `cargo test` in `server/` |
 | Automated Windows build and tests | Not started | |
 | Start and stop the server from another computer | Done | Scheduled task and `server/remote/`; a run with Revit seen through it |
-| Installer and start at logon | In progress | `server/installer/`, built on GitHub; installed, run with Revit and uninstalled on the VM; start at logon unchecked |
+| Installer | In progress | `server/installer/`, built on GitHub; version 0.1.0 was installed, run with Revit and uninstalled on the VM; the launcher has changed since. The installer does not start the server at logon |
 | User documentation | In progress | `server/README.md` |
 
 ## Later
