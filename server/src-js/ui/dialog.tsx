@@ -13,7 +13,8 @@ export interface Question {
   cancel?: string | null;
   /** It loses or ends something. */
   danger?: boolean;
-  field?: { label: string; type?: "text" | "password" };
+  /** `options` are offered, and anything else can be typed. */
+  field?: { label: string; type?: "text" | "password"; options?: string[] };
 }
 
 interface Open {
@@ -73,7 +74,11 @@ function Dialog({ open }: { open: Open }) {
         {question.field && (
           <label>
             {question.field.label}
-            <input type={question.field.type ?? "text"} value={typed} onChange={(e) => setTyped(e.target.value)} />
+            <input type={question.field.type ?? "text"} list={question.field.options ? "dialog-options" : undefined}
+                   value={typed} onChange={(e) => setTyped(e.target.value)} />
+            <datalist id="dialog-options">
+              {question.field.options?.map((o) => <option key={o} value={o} />)}
+            </datalist>
           </label>
         )}
         <div className="answers">

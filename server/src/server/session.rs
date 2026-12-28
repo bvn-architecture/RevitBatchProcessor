@@ -1,5 +1,6 @@
 //! Scripts sent to the server for a project, and the live session which runs them.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,6 +16,8 @@ use serde_json::json;
 use super::{Entry, Server};
 use crate::context;
 use crate::project::is_inside;
+use crate::project::FileSet;
+use crate::provider::folder_files;
 use crate::report::RunState;
 use crate::task::{FileSource, Live, OpenOptions, Worksets};
 
@@ -403,6 +406,41 @@ fn list_into(folder: &Path, prefix: &str, names: &mut Vec<String>) -> std::io::R
     Ok(())
 }
 
+/// The files of a project's file sets which a session can open, relative to its root. A set
+/// chosen by a script is left out, as only running it would tell.
+async fn list_files(
+    State(server): State<Arc<Server>>,
+    UrlPath(project): UrlPath<String>,
+) -> Response {
+    let listed = server.catalogue().and_then(|catalogue| {
+        let project = catalogue
+            .project(&project)
+            .map_err(|e| (StatusCode::NOT_FOUND, format!("{e:#}")))?;
+        let mut names = BTreeSet::new();
+        for set in project.files.values() {
+            let files = match set {
+                FileSet::List(files) => files.iter().map(|f| project.root.join(f)).collect(),
+                // a folder which cannot be read has nothing to offer
+                FileSet::Folder { path, recursive } => {
+                    folder_files(&project.root.join(path), *recursive).unwrap_or_default()
+                }
+                FileSet::Script(_) => continue,
+            };
+            for file in files {
+                let inside = file.strip_prefix(&project.root).ok();
+                if let Some(inside) = inside.filter(|_| file.is_file()) {
+                    names.insert(inside.to_string_lossy().into_owned());
+                }
+            }
+        }
+        Ok(names)
+    });
+    match listed {
+        Ok(names) => Json(names).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
+
 async fn list_scripts(
     State(server): State<Arc<Server>>,
     UrlPath(project): UrlPath<String>,
@@ -473,6 +511,7 @@ async fn delete_script(
 pub(super) fn routes() -> Router<Arc<Server>> {
     Router::new()
         .route("/session", get(current))
+        .route("/projects/{project}/files", get(list_files))
         .route("/session/run", post(run))
         .route("/session/end", post(end))
         .route("/projects/{project}/session", post(start))

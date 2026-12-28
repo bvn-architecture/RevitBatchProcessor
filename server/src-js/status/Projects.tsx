@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { projectUrl } from "../ui/api";
+import { projectUrl, read } from "../ui/api";
 import { ask, confirmed, tell } from "../ui/dialog";
 import type { Act } from "./actions";
 import type { Chain, Project, Task } from "./types";
@@ -69,9 +69,12 @@ function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
 export function ProjectRow(props: Props & { open: boolean }) {
   const { project, act } = props;
   const startSession = async () => {
+    // without the list, a path can still be typed
+    const files = await read<string[]>(`${projectUrl(project.name)}/files`).catch(() => []);
     const file = (await ask({
       title: `Live session on "${project.name}"`, body: `Revit opens one file of ${project.root} and waits for scripts.`,
-      field: { label: "File, relative to that folder" }, confirm: "Open it",
+      field: { label: `File, relative to that folder (${files.length} to choose from)`, options: files },
+      confirm: "Open it",
     }))?.trim();
     if (file) void act(`${projectUrl(project.name)}/session`, { file });
   };

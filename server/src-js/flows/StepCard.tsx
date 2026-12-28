@@ -88,7 +88,6 @@ export function StepCard(props: Props) {
 
   return (
     <li>
-      {index > 0 && <div className="link">↓</div>}
       <div className={"card step" + frame(block) + (wrong ? " wrong" : "") + (step.off ? " off" : "")}
            title={block?.runs ? "Runs " + RUNS[block.runs] : undefined} draggable
            onDragStart={(e) => e.dataTransfer.setData("text/plain", "step:" + index)}
@@ -96,7 +95,10 @@ export function StepCard(props: Props) {
            onDrop={props.drop}>
         <div className="row">
           <strong>{index + 1}. {title(step.task)}</strong>
-          <span>
+          <span className="controls">
+            <label className="soft">
+              <input type="checkbox" checked={!step.off} onChange={(e) => props.toggle(!e.target.checked)} /> run
+            </label>
             <button title="Move up" disabled={index === 0} onClick={() => props.move(index - 1)}>▲</button>
             <button title="Move down" disabled={index === steps.length - 1}
                     onClick={() => props.move(index + 1)}>▼</button>
@@ -116,9 +118,6 @@ export function StepCard(props: Props) {
           </div>
         )}
         {reads}
-        <label className="soft">
-          <input type="checkbox" checked={!step.off} onChange={(e) => props.toggle(!e.target.checked)} /> run this step
-        </label>
         {block && !block.error && !block.provides_files && <Settings step={step} block={block} change={change} />}
         {check?.files && (
           <details>

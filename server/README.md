@@ -186,7 +186,8 @@ python3 vm.py user@host session run check_walls.py        # sends the file and r
 python3 vm.py user@host session end
 ```
 
-The web page does the same: **Live session…** beside a project, then pick or send a script.
+The web page does the same: **Live session…** on a project, choose the file, then pick or send a
+script and press **Run**. Sending alone runs nothing.
 
 - What a script changes in the model is **rolled back** after it, unless it is run with
   "keep its changes" (`--keep`). Saving, synchronising and files it writes are not undone.
@@ -279,6 +280,7 @@ and run code on the Revit machine.
 | `PUT`, `GET`, `DELETE /api/projects/{project}/scripts/{path}.py` | Send, read or remove a script |
 | `GET /api/projects/{project}/scripts` | List the scripts sent for a project |
 | `POST /api/projects/{project}/session` | Start a live session: `{"file": "relative.rvt"}`, optionally `open`, `idle_minutes`, `request_seconds` |
+| `GET /api/projects/{project}/files` | The files of its file sets, not those chosen by a script |
 | `GET /api/session` | The session which is queued or running |
 | `POST /api/session/run` | `{"script": "name.py", "keep_changes": false}` |
 | `POST /api/session/end` | End it |

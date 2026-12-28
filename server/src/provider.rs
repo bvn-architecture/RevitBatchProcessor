@@ -31,6 +31,13 @@ pub async fn resolve(source: &FileSource, working_folder: &Path) -> Result<Vec<P
     Ok(files)
 }
 
+/// The Revit files of a folder.
+pub fn folder_files(folder: &Path, recursive: bool) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    scan(folder, recursive, &mut found)?;
+    Ok(found)
+}
+
 fn scan(folder: &Path, recursive: bool, found: &mut Vec<PathBuf>) -> Result<()> {
     let entries = std::fs::read_dir(folder)
         .with_context(|| format!("cannot read folder {}", folder.display()))?;

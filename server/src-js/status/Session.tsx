@@ -33,17 +33,27 @@ export function Session({ run, act, started }: Props) {
   const info = run.session!;
   const [script, setScript] = useState("");
   const [keep, setKeep] = useState(false);
+  const [sent, setSent] = useState("");
   const scripts = useScripts(info.project);
   const running = info.requests.find((r) => r.state === "running");
 
-  const runScript = async (name: string) => {
-    if (await act("/api/session/run", { script: name, keep_changes: keep })) started();
+  const runScript = async () => {
+    const name = script.trim();
+    if (!name) return;
+    if (await act("/api/session/run", { script: name, keep_changes: keep })) {
+      setKeep(false); // asked for each time, as it changes the model
+      setSent("");
+      started();
+    }
   };
+  // Sending does not run: that is a press of its own, with the choice about changes in view.
   const sendFile = async (file: File) => {
+    if (scripts.includes(file.name)
+        && !await confirmed({ title: `Replace the script "${file.name}"?`, confirm: "Replace", danger: true })) return;
     const url = `${projectUrl(info.project)}/scripts/${encodeURIComponent(file.name)}`;
     if (await act(url, await file.text(), "PUT", "text/plain")) {
       setScript(file.name);
-      await runScript(file.name);
+      setSent(`Sent ${file.name}. Press Run to run it.`);
     }
   };
 
@@ -65,24 +75,25 @@ export function Session({ run, act, started }: Props) {
           : !info.ready ? "Starting Revit and opening the model…"
           : running ? `Running ${running.script}…` : "Ready."}
       </div>
-      <p>
-        <input list="session-scripts" placeholder="script, e.g. checks/walls.py" size={40}
+      <form className="bar" onSubmit={(e) => { e.preventDefault(); void runScript(); }}>
+        <input list="session-scripts" aria-label="Script" placeholder="script, e.g. checks/walls.py" size={40}
                value={script} onChange={(e) => setScript(e.target.value)} />
-        <datalist id="session-scripts">{scripts.map((s) => <option key={s} value={s} />)}</datalist>{" "}
-        <button className="primary" onClick={() => script.trim() && void runScript(script.trim())}>Run</button>{" "}
+        <datalist id="session-scripts">{scripts.map((s) => <option key={s} value={s} />)}</datalist>
         <label>
           <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> keep its changes
           to the model
         </label>
-      </p>
+        <button type="submit" className={keep ? "danger" : "primary"}>{keep ? "Run and keep changes" : "Run"}</button>
+      </form>
       <p>
-        <label>Send a script from this computer and run it:{" "}
+        <label>Send a script from this computer:{" "}
           <input type="file" accept=".py" onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = ""; // so the same file can be sent again once edited
             if (file) void sendFile(file);
           }} />
-        </label>
+        </label>{" "}
+        <span role="status" className="good">{sent}</span>
       </p>
       <ul>{[...info.requests].reverse().map((r) => <RequestRow key={r.number} request={r} project={info.project} />)}</ul>
     </section>

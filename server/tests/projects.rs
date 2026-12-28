@@ -1022,3 +1022,25 @@ async fn a_block_is_made_from_a_sent_script_and_run() {
     );
     assert!(!folder.path().join("blocks/walls").exists());
 }
+
+#[tokio::test]
+async fn a_projects_files_can_be_listed() {
+    let folder = setup();
+    let app = router(open(folder.path(), false));
+    let (status, files) = Call::new("GET", "/api/projects/house/files")
+        .send(&app)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{files}");
+    let names: Vec<&str> = files
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(names.len() >= 2, "{files}");
+    assert!(names.iter().all(|n| !n.starts_with('/')), "{files}");
+    let (status, _) = Call::new("GET", "/api/projects/none/files")
+        .send(&app)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

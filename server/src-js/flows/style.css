@@ -14,10 +14,13 @@
 /* Blocks and steps are rows, marked like the recent runs: a line in front */
 .flows-page .card { border: 0; border-top: 1px solid var(--line); border-left: 3px solid transparent;
                     border-radius: 0; padding: .5rem .6rem; }
-.flows-page .block { cursor: grab; }
+.flows-page .block { display: flex; align-items: flex-start; gap: .5rem; cursor: grab; }
+.flows-page .block details { flex: 1; min-width: 0; }
+.flows-page .block details .soft { overflow-wrap: anywhere; }
+.flows-page .card button { padding: 0 .5rem; }
+.flows-page .step .controls { display: flex; align-items: center; gap: .25rem; white-space: nowrap; }
 .flows-page .row { gap: .75rem; align-items: baseline; }
 .flows-page .soft { font-size: .9rem; }
-.link { text-align: center; color: var(--soft); min-height: 1.6rem; font-size: .9rem; }
 /* The line says where a block's scripts run. A wrong step is tinted. */
 .flows-page .card.runs-revit { border-left-color: var(--runs-revit); }
 .flows-page .card.runs-outside { border-left-color: var(--runs-outside); }
