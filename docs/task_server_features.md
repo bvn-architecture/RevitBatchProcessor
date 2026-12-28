@@ -105,7 +105,7 @@ one central file opened detached with worksets closed.
 | Fake `BatchRvt` and automated tests | Done | `cargo test` in `server/` |
 | Automated Windows build and tests | Not started | |
 | Start and stop the server from another computer | Done | Scheduled task and `server/remote/`; a run with Revit seen through it |
-| Installer and start at logon | In progress | `server/installer/`, built on GitHub; not yet installed on a Revit machine |
+| Installer and start at logon | In progress | `server/installer/`, built on GitHub; installed, run with Revit and uninstalled on the VM; start at logon unchecked |
 | User documentation | In progress | `server/README.md` |
 
 ## Later
