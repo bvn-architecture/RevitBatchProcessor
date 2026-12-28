@@ -254,6 +254,11 @@ Revit needs a desktop, so run the server as a logged-in user, not as a Windows s
 
 Send `Authorization: Bearer <token>`.
 
+**For agents.** [`skill/rbp-task-server`](skill/rbp-task-server/SKILL.md) tells Claude Code, or
+another agent with a shell, how to use this API. Copy the folder into `~/.claude/skills` (or a
+project's `.claude/skills`) and set `RBP_URL` and `RBP_TOKEN`. The token lets its holder send
+and run code on the Revit machine.
+
 | Request | Result |
 |---|---|
 | `POST /api/tasks` | Queue a task (the format below, with absolute paths) |

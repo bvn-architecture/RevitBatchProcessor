@@ -80,6 +80,7 @@ one central file opened detached with worksets closed.
 | All sample flows as task blocks | In progress | Load on the VM; blocks which save or sync need a licensed Revit |
 | Create and edit projects in the page | Done | |
 | Make a new block from a script sent to a project | Done | |
+| Skill file for agents using the API | Done | |
 
 ## Front end
 
