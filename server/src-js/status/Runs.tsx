@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 
-import { confirmed } from "../ui/dialog";
+import { confirmed, whileChecking } from "../ui/dialog";
 import type { Act } from "./actions";
 import { elapsed, fileName, words } from "./format";
 import { read } from "../ui/api";
@@ -140,25 +140,35 @@ export function RequestRow({ request, project }: { request: Request; project: st
 
 function Again({ run, act }: { run: Run; act: Act }) {
   // as the server chooses them: everything which did not succeed
-  const failed = run.files.filter((f) => f.state !== "succeeded").length;
+  const unsuccessful = run.files.filter((f) => f.state !== "succeeded");
+  const failed = unsuccessful.length;
   const names = useNames();
   const ask = async (text: string, failed_only: boolean) => {
     const { task } = parts(run);
-    const blocks = await read<{ name: string; changes_models?: boolean }[]>("/api/blocks").catch(() => null);
+    const got = await whileChecking(async () => ({
+      blocks: await read<{ name: string; changes_models?: boolean }[]>("/api/blocks").catch(() => null),
+      waiting: await waitingRuns(),
+    }));
+    if (!got) return;
+    const { blocks } = got;
     // if that cannot be told, ask as though it does
     const changes = !blocks || !!blocks.find((b) => b.name === task)?.changes_models;
-    const count = failed_only ? failed : run.files.length;
+    const files = (failed_only ? unsuccessful : run.files).map((f) => f.path);
+    const count = `${files.length} file${files.length === 1 ? "" : "s"}`;
     const lines = [
-      count ? `Files: ${count}` : "The files are chosen when it runs.",
+      !files.length ? "The files are chosen when it runs."
+        // all of a run is chosen as before, which may by now give others
+        : failed_only ? "" : "The files are chosen again as before. Below are those of last time.",
       run.chain ? "Only this step of the flow is run." : "",
     ];
     const warning = [
-      doubled(await waitingRuns(), parts(run).project, [task], names.title),
+      doubled(got.waiting, parts(run).project, [task], names.title),
       !blocks ? "Could not check whether this changes models."
         : changes ? `${CHANGES} Running it again can apply a change twice.` : "",
     ].filter((l) => !!l).join("\n");
     const question = {
       title: `${text}: "${names.run(run)}"?`, body: lines.filter((l) => !!l).join("\n"),
+      ...(files.length ? { items: [{ text: count, changes, files }] } : {}),
       ...(warning ? { warning } : {}),
     };
     if (await confirmed({ ...question, confirm: "Run", danger: changes })) {

@@ -40,6 +40,33 @@ const subscribe = (listener: () => void) => {
   };
 };
 
+const CHECKING = { key: 0 } as const;
+let checking = false;
+
+/**
+ * Runs what has to be found out before a question, with the page held and saying so. `null`,
+ * doing nothing, if that is going on already: a second click must not start a second question.
+ */
+export async function whileChecking<T>(work: () => Promise<T>): Promise<T | null> {
+  if (checking) return null;
+  checking = true;
+  changed();
+  try {
+    return await work();
+  } finally {
+    checking = false;
+    changed();
+  }
+}
+
+function Checking() {
+  const box = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!box.current?.open) box.current?.showModal();
+  }, []);
+  return <dialog ref={box} className="checking" onCancel={(e) => e.preventDefault()}>Checking…</dialog>;
+}
+
 /** What was typed ("" without a field), or `null` if the person said no. */
 export const ask = (question: Question): Promise<string | null> =>
   new Promise((answer) => {
@@ -119,6 +146,7 @@ function Dialog({ open }: { open: Open }) {
 }
 
 export function DialogHost() {
-  const first = useSyncExternalStore(subscribe, () => waiting[0]);
-  return first ? <Dialog key={first.key} open={first} /> : null;
+  const first = useSyncExternalStore(subscribe, () => waiting[0] ?? (checking ? CHECKING : undefined));
+  if (!first) return null;
+  return "question" in first ? <Dialog key={first.key} open={first} /> : <Checking />;
 }

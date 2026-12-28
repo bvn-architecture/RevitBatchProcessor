@@ -1,7 +1,7 @@
 // What is asked before something is run: which files, and whether models change.
 
 import { read, send } from "./api";
-import { confirmed, tell } from "./dialog";
+import { confirmed, tell, whileChecking } from "./dialog";
 
 export interface Check {
   task: string;
@@ -66,21 +66,26 @@ export const problems = (checks: Check[], name: (task: string) => string = (task
  * check said, so that a page can show it beside the steps.
  */
 export async function mayRun(plan: Plan, found?: (checks: Check[]) => void): Promise<boolean> {
-  const sent = await send("POST", "/api/flow-check", { project: plan.project, steps: plan.steps });
-  if (!sent) return false;
-  if (!sent.ok) {
-    await tell("It cannot be run", sent.error);
+  const tasks = plan.steps.map((s) => s.task);
+  const got = await whileChecking(async () => {
+    const sent = await send("POST", "/api/flow-check", { project: plan.project, steps: plan.steps });
+    if (!sent) return null;
+    if (!sent.ok) return { error: sent.error };
+    return { checks: (await sent.response.json()) as Check[], waiting: await waitingRuns() };
+  });
+  if (!got) return false;
+  if (!got.checks) {
+    await tell("It cannot be run", got.error);
     return false;
   }
-  const checks = (await sent.response.json()) as Check[];
+  const { checks } = got;
   found?.(checks);
   const wrong = problems(checks, plan.name);
   if (wrong.length) {
     await tell("It cannot be run yet", wrong.join("\n"));
     return false;
   }
-  const tasks = plan.steps.map((s) => s.task);
-  const asked = question(checks, plan.name, doubled(await waitingRuns(), plan.project, tasks, plan.name));
+  const asked = question(checks, plan.name, doubled(got.waiting, plan.project, tasks, plan.name));
   return confirmed({
     title: plan.title,
     ...asked,

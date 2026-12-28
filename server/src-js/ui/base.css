@@ -43,6 +43,8 @@ dialog { width: min(32rem, calc(100vw - 3rem)); border: 1px solid var(--line-str
 dialog::backdrop { background: var(--backdrop); }
 dialog h2 { margin: 0 0 .5rem; font-size: 1.1rem; }
 dialog p { white-space: pre-line; max-height: 50vh; overflow-y: auto; }
+dialog.checking { animation: late .3s steps(1, end) both; }
+@keyframes late { from { opacity: 0; } }
 dialog ol { padding-left: 1.4rem; max-height: 45vh; overflow-y: auto; }
 dialog li { margin-bottom: .3rem; }
 dialog ol.one { list-style: none; padding-left: 0; }

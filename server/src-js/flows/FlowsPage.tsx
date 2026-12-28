@@ -174,6 +174,15 @@ export function FlowsPage() {
     }
   };
 
+  // Ctrl+S saves once the field being typed in has been taken, which needs a new draw of the page
+  const [saveKey, setSaveKey] = useState<{ field: Element | null } | null>(null);
+  useEffect(() => {
+    if (!saveKey) return;
+    setSaveKey(null);
+    if (steps.length) void save();
+    if (saveKey.field instanceof HTMLElement && saveKey.field.isConnected) saveKey.field.focus();
+  }, [saveKey]);
+
   // no list of dependencies: the keys act on the page as it is now
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
@@ -181,7 +190,10 @@ export function FlowsPage() {
       const key = event.key.toLowerCase();
       if (key === "s") {
         event.preventDefault();
-        if (steps.length) void save();
+        const field = document.activeElement;
+        // a field gives its value when it is left
+        if (field instanceof HTMLElement) field.blur();
+        setSaveKey({ field });
       }
       // in a field it is the field's own undo
       const typing = event.target instanceof HTMLElement && event.target.matches("input:not([type=checkbox]), textarea");

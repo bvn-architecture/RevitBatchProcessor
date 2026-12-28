@@ -155,6 +155,14 @@ export function StatusPage() {
           </div>
           {elsewhere && console_ && consoleOf(console_.watched.run)}
           <ul>
+            {!!recent.length && (
+              // each row says what it is without these, so they are not read out
+              <li className="line soft columns-named" aria-hidden="true">
+                <span className="summary">
+                  <span>Status</span><span>Run</span><span>Result</span><span>Took</span><span>When</span>
+                </span>
+              </li>
+            )}
             {recent.map((r) => {
               const watching = console_?.watched.run === r.id ? console_.watched.log : null;
               return (

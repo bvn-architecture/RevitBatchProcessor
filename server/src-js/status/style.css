@@ -10,8 +10,11 @@
 .status-page summary { display: flex; align-items: baseline; gap: .5rem; }
 .status-page summary::before { content: "▸"; }
 .status-page [open] > summary::before { content: "▾"; }
+/* the names of the columns, set out as a row is */
+.status-page .columns-named { display: flex; gap: .5rem; font-size: .8rem; }
+.status-page .columns-named::before { content: "▸"; visibility: hidden; font-size: 1rem; }
 .status-page .summary { flex: 1; min-width: 0; display: grid; column-gap: 1rem;
-                        grid-template-columns: 8rem minmax(10rem, 1fr) auto 5rem 9rem; }
+                        grid-template-columns: 8rem minmax(10rem, 1fr) 12rem 5rem 9rem; }
 /* e.g. the reason of an error, which may hold a long path */
 .status-page .summary > * { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 45rem) {
@@ -22,6 +25,7 @@
   .status-page .summary .outcome { grid-area: outcome; }
   .status-page .summary .took { grid-area: took; }
   .status-page .summary .at { grid-area: when; }
+  .status-page .columns-named { display: none; }
 }
 .status-page .detail { padding: .25rem 0 .75rem 1.5rem; }
 .status-page .detail > * + * { margin-top: .4rem; }
