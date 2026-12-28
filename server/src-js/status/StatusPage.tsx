@@ -43,7 +43,7 @@ export function StatusPage() {
   const show: ShowConsole = (run, log) => setConsole((shown) => ({
     key: (shown?.key ?? 0) + 1,
     watched: typeof log === "string"
-      ? { run: run.id, log, title: `${run.task}, ${log === "list" ? "file list" : "after scripts"}` }
+      ? { run: run.id, log, title: `${run.task}, ${log === "list" ? "file list" : `${log} scripts`}` }
       : { run: run.id, log: `files/${run.files.findIndex((f) => f.path === log.path)}`, title: fileName(log.path) },
   }));
   /** The open log, for the run it belongs to; it is drawn beside what was clicked. */

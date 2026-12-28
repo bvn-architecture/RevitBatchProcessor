@@ -11,6 +11,8 @@ use crate::task::{FileSource, RunContext, Task};
 pub const CONTEXT_FILE: &str = "context.txt";
 /// Where a file list script's `rbp.set_files` writes, in the run folder.
 pub const FILES_FILE: &str = "selected-files.txt";
+/// How each file went, for the `after` scripts: `state`, message and file, tab separated.
+pub const RESULTS_FILE: &str = "results.txt";
 /// The list a gathering step leaves in its output folder.
 pub const GATHERED_FILE: &str = "files.txt";
 
@@ -51,6 +53,7 @@ pub fn prepare(task: &Task, context: &RunContext, run_folder: &Path) -> Result<P
         Ok(())
     };
     task.scripts.iter_mut().try_for_each(&mut copy)?;
+    task.before.iter_mut().try_for_each(&mut copy)?;
     task.after.iter_mut().try_for_each(&mut copy)?;
     if let FileSource::Script(script) = &mut task.files {
         copy(script)?;
@@ -91,6 +94,7 @@ pub fn write(
         format!("root={}", context.root.display()),
         format!("output_folder={}", output_folder.display()),
         format!("files_out={}", list_folder.join(FILES_FILE).display()),
+        format!("results={}", list_folder.join(RESULTS_FILE).display()),
     ];
     lines.extend(
         context

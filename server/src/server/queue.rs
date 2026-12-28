@@ -220,7 +220,12 @@ impl Server {
             FileSource::Script(script) => Some(script),
             _ => None,
         };
-        let used = task.scripts.iter().chain(&task.after).chain(list_script);
+        let used = task
+            .scripts
+            .iter()
+            .chain(&task.before)
+            .chain(&task.after)
+            .chain(list_script);
         let own = self.own_paths(task.live.is_some());
         for path in used.clone().chain(&task.python_path) {
             if path.is_relative() {
@@ -228,8 +233,10 @@ impl Server {
             }
         }
         if self.settings.runner.python.is_none() {
-            if !task.after.is_empty() {
-                return Err("`after` scripts are off; start the server with --python".into());
+            if !(task.before.is_empty() && task.after.is_empty()) {
+                return Err(
+                    "`before` and `after` scripts are off; start the server with --python".into(),
+                );
             }
             if list_script.is_some() {
                 return Err("file list scripts are off; start the server with --python".into());

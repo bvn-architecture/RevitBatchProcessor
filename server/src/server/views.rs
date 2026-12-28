@@ -62,6 +62,7 @@ pub struct RunView {
     pub report: Report,
     /// There is output of a file list script to show.
     pub list_log: bool,
+    pub before_log: bool,
     /// There is output of `after` scripts to show.
     pub after_log: bool,
     /// When a finished run ended, in milliseconds since 1970: when its report was last saved.
@@ -80,6 +81,7 @@ impl RunView {
         let work = run_folder.join("work");
         Self {
             list_log: work.join(runner::LIST_LOG).is_file(),
+            before_log: work.join(runner::BEFORE_LOG).is_file(),
             after_log: work.join(runner::AFTER_LOG).is_file(),
             finished_ms: match entry.report.state {
                 RunState::Queued | RunState::Running => None,

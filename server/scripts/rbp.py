@@ -56,6 +56,23 @@ def output_of(task):
     return folder
 
 
+def _read_text(path):
+    if File:
+        return File.ReadAllText(path)
+    with open(path, "rb") as source:
+        return source.read().decode("utf-8")
+
+
+def results():
+    """In an `after` script: a list of (file, state, message), one for each file of the run.
+    The state is "succeeded", or what went wrong. Empty if no file was reached."""
+    path = _context["results"]
+    if not os.path.exists(path):
+        return []
+    lines = _read_text(path).splitlines()
+    return [(file, state, message) for state, message, file in (line.split("\t", 2) for line in lines)]
+
+
 def set_files(paths):
     """The files to process. Relative paths start at the project's root."""
     text = "".join(path + "\n" for path in paths)

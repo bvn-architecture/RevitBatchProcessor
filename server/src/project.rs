@@ -179,8 +179,17 @@ pub struct Template {
     pub needs_output_of: Vec<String>,
     /// Relative to the script library.
     pub scripts: Vec<PathBuf>,
+    /// Outside Revit, before anything else. See [`crate::task::Task::before`].
+    #[serde(default)]
+    pub before: Vec<PathBuf>,
     #[serde(default)]
     pub after: Vec<PathBuf>,
+    #[serde(default)]
+    pub after_always: bool,
+    /// A gathering task whose list is of cloud models, which are opened live: said before a
+    /// flow using it is run.
+    #[serde(default)]
+    pub cloud_models: bool,
     #[serde(default)]
     pub open: OpenOptions,
     #[serde(default)]

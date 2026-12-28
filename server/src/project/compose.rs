@@ -102,7 +102,9 @@ impl Catalogue {
             gather: false,
             scripts: vec![loop_script],
             python_path: self.libraries.get(&version).cloned().unwrap_or_default(),
+            before: Vec::new(),
             after: Vec::new(),
+            after_always: false,
             open: OpenOptions::default(),
             revit_version: Some(version),
             timeouts: Timeouts::default(),
@@ -208,12 +210,18 @@ impl Catalogue {
                 None => self.script(script, version),
             }
         };
-        let in_root = |p: &PathBuf| project.root.join(p);
+        // a cloud model is not a path
+        let in_root = |p: &PathBuf| match crate::cloud::is_cloud(p) {
+            true => p.clone(),
+            false => project.root.join(p),
+        };
         let gather = template.provides_files.is_some();
         let files = if gather {
             ensure!(
-                template.scripts.len() == 1 && template.after.is_empty(),
-                "a gathering task has one script and no `after`"
+                template.scripts.len() == 1
+                    && template.before.is_empty()
+                    && template.after.is_empty(),
+                "a gathering task has one script, and no `before` or `after`"
             );
             FileSource::Script(own(&template.scripts[0])?)
         } else if let Some(from) = gathered {
@@ -250,7 +258,9 @@ impl Catalogue {
                 scripts(&template.scripts)?
             },
             python_path,
+            before: scripts(&template.before)?,
             after: scripts(&template.after)?,
+            after_always: template.after_always,
             open: template.open,
             revit_version: Some(version),
             timeouts: template.timeouts,

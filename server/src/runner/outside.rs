@@ -1,4 +1,4 @@
-//! What runs outside Revit: file list and `after` scripts. Also how a process is started so
+//! What runs outside Revit: file list, `before` and `after` scripts. Also how a process is started so
 //! that stopping it stops everything it started.
 
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::{RunnerConfig, LIST_LOG};
+use crate::cloud;
 use crate::context;
 use crate::provider;
 use crate::task::{FileSource, Task};
@@ -54,13 +55,20 @@ pub(super) async fn find_files(
     let selected = std::fs::read_to_string(run_folder.join(context::FILES_FILE))
         .context("the file list script did not call rbp.set_files")?;
     let root = task.context.as_ref().map(|c| c.root.clone());
-    let files: Vec<PathBuf> = selected
+    selected
         .lines()
         .map(|line| line.trim_start_matches('\u{feff}').trim())
         .filter(|line| !line.is_empty())
-        .map(|line| root.clone().unwrap_or_default().join(line))
-        .collect();
-    Ok(files)
+        .map(|line| {
+            if !cloud::is_cloud(Path::new(line)) {
+                return Ok(root.clone().unwrap_or_default().join(line));
+            }
+            match cloud::mistake(line) {
+                Some(mistake) => anyhow::bail!(mistake),
+                None => Ok(PathBuf::from(line)),
+            }
+        })
+        .collect()
 }
 
 /// Runs a script outside Revit, adding its output to `log`.

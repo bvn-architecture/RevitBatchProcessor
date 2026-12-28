@@ -133,6 +133,7 @@ impl Server {
                 scripts: task
                     .scripts
                     .iter()
+                    .chain(&task.before)
                     .chain(&task.after)
                     .map(file_name)
                     .collect(),

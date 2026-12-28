@@ -284,6 +284,64 @@ async fn after_scripts_run_once_the_files_are_done() {
     assert!(report.files.is_empty());
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_before_script_which_fails_opens_nothing() {
+    let mut config = config();
+    config.python = Some("/bin/sh".into());
+
+    let (folder, mut task) = setup(&["ok"]);
+    let before = folder.path().join("before.py");
+    std::fs::write(&before, "echo ready; exit 3").unwrap();
+    let after = folder.path().join("after.py");
+    std::fs::write(&after, "echo after").unwrap();
+    task.before = vec![before];
+    task.after = vec![after];
+    let report = run_with(config.clone(), &task, folder.path()).await;
+    assert_eq!(report.state, RunState::Error);
+    assert!(report.files.is_empty());
+    assert!(report.message.unwrap().starts_with("before.py: failed"));
+    assert!(!folder.path().join("run/after.log").exists());
+
+    // one which always runs does so then too
+    let (again, _) = setup(&["ok"]);
+    task.after_always = true;
+    let report = run_with(config, &task, again.path()).await;
+    assert_eq!(report.state, RunState::Error);
+    assert!(again.path().join("run/after.log").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_after_script_which_always_runs_is_given_the_results() {
+    let mut config = config();
+    config.python = Some("/bin/sh".into());
+
+    let (folder, mut task) = setup(&["error"]);
+    let after = folder.path().join("after.py");
+    std::fs::write(&after, "cat \"$RBP_RUN_FOLDER/results.txt\"").unwrap();
+    task.after = vec![after];
+    task.after_always = true;
+    let report = run_with(config, &task, folder.path()).await;
+    assert_eq!(report.state, RunState::Failed);
+    let log = std::fs::read_to_string(folder.path().join("run/after.log")).unwrap();
+    let columns: Vec<&str> = log.trim_end().splitn(3, '\t').collect();
+    assert_eq!(columns[0], "script_error");
+    assert!(columns[2].ends_with("model 0.rvt"), "{log}");
+}
+
+#[tokio::test]
+async fn a_cloud_model_is_not_looked_for_on_disk() {
+    let (folder, mut task) = setup(&["ok"]);
+    let line = "2026 75b6464c-ba0f-4529-b049-0de9e473c2d6 0d54b8cc-3837-4df2-8c8e-0a94f4828868 AUS";
+    task.files = FileSource::List(vec![line.into()]);
+    let report = run(&task, folder.path()).await;
+    assert_ne!(report.files[0].state, FileState::MissingFile);
+    let list =
+        std::fs::read_to_string(folder.path().join("run/file-0001/attempt-1/files.txt")).unwrap();
+    assert_eq!(list, format!("{line}\n"));
+}
+
 #[tokio::test]
 async fn instances_work_at_the_same_time() {
     let (folder, mut task) = setup(&["meet", "meet", "ok", "error", "ok"]);

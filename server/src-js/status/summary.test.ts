@@ -5,7 +5,7 @@ import type { FileReport, Run } from "./types";
 
 const file = (state: string, started_ms = 0): FileReport => ({ path: state, state, attempts: 1, started_ms });
 const run = (state: string, files: FileReport[], rest: Partial<Run> = {}): Run =>
-  ({ id: "1", task: "t", state, files, list_log: false, after_log: false, ...rest });
+  ({ id: "1", task: "t", state, files, list_log: false, before_log: false, after_log: false, ...rest });
 
 describe("a run in the list", () => {
   it("counts what did not succeed", () => {

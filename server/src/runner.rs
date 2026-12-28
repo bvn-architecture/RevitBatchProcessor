@@ -47,6 +47,8 @@ pub struct RunnerConfig {
 /// Read by `revit_process.py` and passed on to `Revit.exe`.
 pub const REVIT_ARGUMENTS_VARIABLE: &str = "BATCHRVT__REVIT_ARGUMENTS";
 
+/// Where the output of the `before` scripts goes, inside the run folder.
+pub const BEFORE_LOG: &str = "before.log";
 /// Where the output of the `after` scripts goes, inside the run folder.
 pub const AFTER_LOG: &str = "after.log";
 
@@ -141,26 +143,50 @@ pub async fn run_in_slots(
     let context_file = context_file.as_deref();
 
     // Better to say so now than after the files have been processed.
-    if !task.after.is_empty() && config.python.is_none() {
-        report.message = Some("the task has `after` scripts, but no Python was given".into());
+    if !(task.before.is_empty() && task.after.is_empty()) && config.python.is_none() {
+        report.message =
+            Some("the task has `before` or `after` scripts, but no Python was given".into());
         return finish(report, RunState::Error, &run_folder, on_change);
+    }
+
+    let outside = Outside {
+        config,
+        task,
+        run_folder: &run_folder,
+        context_file,
+        cancel,
+        on_change,
+    };
+    if !task.before.is_empty() {
+        let ran = outside
+            .scripts(&task.before, BEFORE_LOG, &mut report, deadline)
+            .await;
+        if let Err(error) = ran {
+            report.message = Some(error);
+            let state = if cancel.is_cancelled() {
+                RunState::Cancelled
+            } else {
+                RunState::Error
+            };
+            return outside.stopped_early(report, state).await;
+        }
     }
 
     let resolved = tokio::select! {
         files = find_files(config, task, &run_folder, context_file, deadline, cancel) => files,
         _ = cancel.cancelled() => return finish(report, RunState::Cancelled, &run_folder, on_change),
-        _ = sleep_until(deadline) => return finish(report, RunState::TimedOut, &run_folder, on_change),
+        _ = sleep_until(deadline) => return outside.stopped_early(report, RunState::TimedOut).await,
     };
     match resolved {
         // A gather which finds nothing still hands on its empty list.
         Ok(files) if files.is_empty() && !task.gather => {
             report.message = Some("no files to process".into());
-            return finish(report, RunState::NothingToDo, &run_folder, on_change);
+            return outside.stopped_early(report, RunState::NothingToDo).await;
         }
         Ok(files) => report.files = files.into_iter().map(FileReport::pending).collect(),
         Err(error) => {
             report.message = Some(format!("{error:#}"));
-            return finish(report, RunState::Error, &run_folder, on_change);
+            return outside.stopped_early(report, RunState::Error).await;
         }
     }
     publish(&report, &run_folder, on_change);
@@ -226,29 +252,13 @@ pub async fn run_in_slots(
     }
     let any_succeeded = report.files.iter().any(|f| f.state == FileState::Succeeded);
     let mut after_failed = false;
-    if stopped.is_none() && any_succeeded && !cancel.is_cancelled() {
-        for script in &task.after {
-            let name = script.file_name().unwrap_or_default().to_string_lossy();
-            report.message = Some(format!("running {name}"));
-            publish(&report, &run_folder, on_change);
-            report.message = None;
-            let log = run_folder.join(AFTER_LOG);
-            let limit = task.timeouts.after_s;
-            let ran = run_python(
-                config,
-                task,
-                script,
-                &log,
-                context_file,
-                limit,
-                deadline,
-                cancel,
-            );
-            if let Err(error) = ran.await {
-                report.message = Some(format!("{name}: {error:#}"));
-                after_failed = true;
-                break;
-            }
+    let wanted = task.after_always || (stopped.is_none() && any_succeeded);
+    if wanted && !task.after.is_empty() && !cancel.is_cancelled() {
+        // one which always runs is not cut off by the run's own time limit
+        let limit = deadline.filter(|_| !task.after_always);
+        if let Err(error) = outside.after(&mut report, limit).await {
+            report.message = Some(error);
+            after_failed = true;
         }
     }
 
@@ -262,6 +272,87 @@ pub async fn run_in_slots(
         stopped.unwrap_or(RunState::Failed)
     };
     finish(report, state, &run_folder, on_change)
+}
+
+/// What the scripts outside Revit are run with.
+struct Outside<'a> {
+    config: &'a RunnerConfig,
+    task: &'a Task,
+    run_folder: &'a Path,
+    context_file: Option<&'a Path>,
+    cancel: &'a CancellationToken,
+    on_change: &'a (dyn Fn(&Report) + Send + Sync),
+}
+
+impl Outside<'_> {
+    /// One after the other, up to the first which fails; its name and fault are returned.
+    async fn scripts(
+        &self,
+        scripts: &[PathBuf],
+        log: &str,
+        report: &mut Report,
+        deadline: Option<Instant>,
+    ) -> Result<(), String> {
+        for script in scripts {
+            let name = script.file_name().unwrap_or_default().to_string_lossy();
+            let before = report.message.replace(format!("running {name}"));
+            publish(report, self.run_folder, self.on_change);
+            report.message = before;
+            run_python(
+                self.config,
+                self.task,
+                script,
+                &self.run_folder.join(log),
+                self.context_file,
+                self.task.timeouts.after_s,
+                deadline,
+                self.cancel,
+            )
+            .await
+            .map_err(|error| format!("{name}: {error:#}"))?;
+        }
+        Ok(())
+    }
+
+    /// The `after` scripts, with the results written for them.
+    async fn after(&self, report: &mut Report, deadline: Option<Instant>) -> Result<(), String> {
+        std::fs::write(
+            self.run_folder.join(context::RESULTS_FILE),
+            results(&report.files),
+        )
+        .map_err(|error| format!("cannot write the results: {error}"))?;
+        self.scripts(&self.task.after, AFTER_LOG, report, deadline)
+            .await
+    }
+
+    /// Ends a run which did not get to its files.
+    async fn stopped_early(&self, mut report: Report, state: RunState) -> Result<Report> {
+        if self.task.after_always && !self.task.after.is_empty() && !self.cancel.is_cancelled() {
+            if let Err(error) = self.after(&mut report, None).await {
+                let first = report.message.take();
+                report.message = Some(match first {
+                    Some(first) => format!("{first}; then {error}"),
+                    None => error,
+                });
+            }
+        }
+        finish(report, state, self.run_folder, self.on_change)
+    }
+}
+
+/// A line for each file. The file is last, as a cloud model's line may hold tabs.
+fn results(files: &[FileReport]) -> String {
+    let line = |f: &FileReport| {
+        let state = serde_json::to_value(f.state).unwrap_or_default();
+        let message = f.message.as_deref().unwrap_or("");
+        format!(
+            "{}\t{}\t{}\n",
+            state.as_str().unwrap_or(""),
+            message.split_whitespace().collect::<Vec<_>>().join(" "),
+            f.path.display()
+        )
+    };
+    files.iter().map(line).collect()
 }
 
 fn finish(

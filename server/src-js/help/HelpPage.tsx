@@ -27,6 +27,12 @@ export function HelpPage() {
             block.
           </dd>
         </dl>
+        <h2>Scripts before and after</h2>
+        <p>
+          A block can run a script outside Revit before anything else; if it fails, no file is opened. One run
+          afterwards is skipped if no file succeeded or the run was stopped, unless the block says to run it even
+          then. It gets each file and how it went from <code>rbp.results()</code>. Cancelling a run runs neither.
+        </p>
         <h2>Running something</h2>
         <p>
           On <a href="/">Status</a>, open a project and press Run. The project is checked first and the question

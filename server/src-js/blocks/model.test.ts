@@ -13,6 +13,7 @@ const WHOLE: TaskFile = {
   changes_models: true,
   scripts: ["block/walls.py"],
   after: [],
+  after_always: false,
   open: { worksets: "open_all", audit: true, mode: "detach" },
   timeouts: { per_file_s: 90, startup_s: 5 },
   on_failure: { retries: 2 },

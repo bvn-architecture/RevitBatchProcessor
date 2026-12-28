@@ -17,7 +17,9 @@ export interface TaskFile {
   needs_output_of?: string[];
   changes_models?: boolean;
   scripts: string[];
+  before?: string[];
   after?: string[];
+  after_always?: boolean;
   open?: { worksets?: string; [other: string]: unknown };
   timeouts?: { per_file_s?: number; [other: string]: unknown };
   on_failure?: unknown;
@@ -28,6 +30,7 @@ export interface TaskFile {
 export interface Source {
   project: string;
   script: string;
+  before?: string | null;
   after?: string | null;
 }
 
@@ -47,7 +50,9 @@ export interface Form {
   stagger: string;
   project: string;
   script: string;
+  before: string;
   after: string;
+  afterAlways: boolean;
   /** Copy the scripts again when saving. */
   copy: boolean;
 }
@@ -69,7 +74,9 @@ export const toForm = (task: TaskFile, source: Source | null): Form => ({
   stagger: task.instance_stagger_s == null ? "" : String(task.instance_stagger_s),
   project: source?.project ?? "",
   script: source?.script ?? "",
+  before: source?.before ?? "",
   after: source?.after ?? "",
+  afterAlways: !!task.after_always,
   copy: false,
 });
 
@@ -85,6 +92,7 @@ export function toTask(form: Form, kept: TaskFile): TaskFile {
     needs_values: form.needsValues.split(",").map((v) => v.trim()).filter((v) => !!v),
     needs_output_of: form.needsOutputOf,
     changes_models: form.changesModels,
+    after_always: form.afterAlways && !form.gathers,
     open: { ...kept.open, worksets: form.worksets },
     timeouts: { ...kept.timeouts, per_file_s: Number(form.perFile) },
     instances: Number(form.instances),
@@ -95,6 +103,7 @@ export function toTask(form: Form, kept: TaskFile): TaskFile {
 export const sourceOf = (form: Form): Source => ({
   project: form.project,
   script: form.script,
+  ...(form.before && !form.gathers ? { before: form.before } : {}),
   ...(form.after && !form.gathers ? { after: form.after } : {}),
 });
 

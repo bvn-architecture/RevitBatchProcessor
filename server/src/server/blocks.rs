@@ -30,6 +30,9 @@ pub(super) struct Source {
     project: String,
     /// The one which does the work, as it was sent, e.g. `checks/walls.py`.
     script: String,
+    /// Run outside Revit before anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    before: Option<String>,
     /// Run outside Revit once the files are done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     after: Option<String>,
@@ -37,7 +40,7 @@ pub(super) struct Source {
 
 #[derive(Serialize)]
 struct Definition {
-    /// Its `scripts` and `after` are set by the server from the source.
+    /// Its `scripts`, `before` and `after` are set by the server from the source.
     task: Template,
     source: Option<Source>,
     revision: String,
@@ -178,12 +181,17 @@ impl Server {
                     Ok(Path::new(BLOCK_SCRIPTS).join(relative))
                 };
                 task.scripts = vec![inside(&source.script)?];
-                task.after = match &source.after {
-                    Some(after) => vec![inside(after)?],
-                    None => Vec::new(),
+                let optional = |script: &Option<String>| -> Result<Vec<PathBuf>, Failure> {
+                    script.iter().map(|script| inside(script)).collect()
                 };
-                if task.provides_files.is_some() && !task.after.is_empty() {
-                    return Err(bad("a gathering block has no script to run afterwards"));
+                task.before = optional(&source.before)?;
+                task.after = optional(&source.after)?;
+                if task.provides_files.is_some()
+                    && !(task.before.is_empty() && task.after.is_empty())
+                {
+                    return Err(bad(
+                        "a gathering block has no script to run before or afterwards",
+                    ));
                 }
                 // beside the old copy first, so that a fault leaves the block as it was
                 let fresh = folder.join("copying");
@@ -200,6 +208,7 @@ impl Server {
             None => {
                 let kept = catalogue.template(name).map_err(bad)?;
                 task.scripts = kept.scripts;
+                task.before = kept.before;
                 task.after = kept.after;
             }
         }

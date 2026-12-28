@@ -1,5 +1,6 @@
 //! Runs Revit Batch Processor tasks: one `BatchRvt.exe` process per Revit file.
 
+pub mod cloud;
 pub mod context;
 pub mod host;
 pub mod network;

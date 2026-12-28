@@ -10,7 +10,7 @@ import { useNames } from "./titles";
 import { duration, ordered, outcome, parts, unsuccessfulFiles, when } from "./summary";
 import type { FileReport, Request, Run } from "./types";
 
-export type ShowConsole = (run: Run, log: FileReport | "list" | "after") => void;
+export type ShowConsole = (run: Run, log: FileReport | "before" | "list" | "after") => void;
 
 const StateText = ({ state }: { state: string }) => <span className={state}>{words(state)}</span>;
 const Bar = ({ value, max }: { value: number; max: number }) => <progress value={value} max={Math.max(max, 1)} />;
@@ -51,7 +51,8 @@ const ConsoleButton = ({ run, file, show }: { run: Run; file: FileReport; show: 
 const OutsideButtons = ({ run, show }: { run: Run; show: ShowConsole }) => (
   <div>
     {run.list_log && <button onClick={() => show(run, "list")}>Show console: file list</button>}{" "}
-    {run.after_log && <button onClick={() => show(run, "after")}>Show console: after scripts</button>}
+    {run.before_log && <button onClick={() => show(run, "before")}>Show console: before scripts</button>}{" "}
+      {run.after_log && <button onClick={() => show(run, "after")}>Show console: after scripts</button>}
   </div>
 );
 
@@ -225,7 +226,7 @@ export function RecentRun({ run, act, show, watching, console }: RecentProps) {
           ? <ul>{run.session.requests.map((r) => <RequestRow key={r.number} request={r} project={run.session!.project} />)}</ul>
           : <Again run={run} act={act} />}
         <OutsideButtons run={run} show={show} />
-        {(watching === "list" || watching === "after") && console}
+        {(watching === "before" || watching === "list" || watching === "after") && console}
         <ul>
           {ordered(run.files).map(({ file, index }) => (
             <li key={index} className="line">

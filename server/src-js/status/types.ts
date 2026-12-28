@@ -28,6 +28,7 @@ export interface Run {
   message?: string | null;
   files: FileReport[];
   list_log: boolean;
+  before_log: boolean;
   after_log: boolean;
   /** Set once the run is over. */
   finished_ms?: number;

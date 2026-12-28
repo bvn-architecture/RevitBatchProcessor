@@ -22,6 +22,7 @@ pub(super) fn routes() -> Router<Arc<Server>> {
     Router::new()
         .route("/runs/{id}/list/console", get(list_console))
         .route("/runs/{id}/files/{file}/console", get(console))
+        .route("/runs/{id}/before/console", get(before_console))
         .route("/runs/{id}/after/console", get(after_console))
 }
 
@@ -110,6 +111,19 @@ async fn console(
         Some(console) => Json(console).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+/// Output of the `before` scripts.
+async fn before_console(
+    State(server): State<Arc<Server>>,
+    UrlPath(id): UrlPath<String>,
+    Query(query): Query<ConsoleQuery>,
+) -> Response {
+    let Some(done) = server.finished(&id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let log = server.run_folder(&id).join("work").join(runner::BEFORE_LOG);
+    Json(read_console(&log, query.from, done)).into_response()
 }
 
 /// Output of the `after` scripts.

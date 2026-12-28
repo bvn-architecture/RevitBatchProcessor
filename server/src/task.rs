@@ -21,10 +21,17 @@ pub struct Task {
     /// Folders added to the search path of every script, for shared libraries.
     #[serde(default)]
     pub python_path: Vec<PathBuf>,
+    /// Run in order, outside Revit, before the files are looked for. If one fails, no file
+    /// is opened.
+    #[serde(default)]
+    pub before: Vec<PathBuf>,
     /// Run in order, outside Revit, once the files are done. Skipped if no file
-    /// succeeded, or if the run was stopped early.
+    /// succeeded, or if the run was stopped early, unless `after_always` is set.
     #[serde(default)]
     pub after: Vec<PathBuf>,
+    /// Runs the `after` scripts however the run went, unless it was cancelled.
+    #[serde(default)]
+    pub after_always: bool,
     #[serde(default)]
     pub open: OpenOptions,
     /// Revit version to use for every file. Defaults to the version each file was saved in.
@@ -171,7 +178,7 @@ pub struct Timeouts {
     pub task_s: Option<u64>,
     /// How long Revit may take to close after the scripts have finished.
     pub exit_grace_s: u64,
-    /// For each `after` script.
+    /// For each `before` and `after` script.
     pub after_s: u64,
 }
 
@@ -227,6 +234,7 @@ impl Task {
         };
         self.scripts.iter_mut().for_each(resolve);
         self.python_path.iter_mut().for_each(resolve);
+        self.before.iter_mut().for_each(resolve);
         self.after.iter_mut().for_each(resolve);
         match &mut self.files {
             FileSource::List(files) => files.iter_mut().for_each(resolve),
@@ -247,7 +255,7 @@ impl Task {
                 folder.display()
             );
         }
-        for script in self.scripts.iter().chain(&self.after) {
+        for script in self.scripts.iter().chain(&self.before).chain(&self.after) {
             ensure!(script.is_file(), "script not found: {}", script.display());
             let is_python = script
                 .extension()

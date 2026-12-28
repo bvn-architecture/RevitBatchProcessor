@@ -121,7 +121,7 @@ impl Server {
                 runs: t.as_ref().map(|t| {
                     if t.provides_files.is_some() {
                         Runs::Outside
-                    } else if t.after.is_empty() {
+                    } else if t.before.is_empty() && t.after.is_empty() {
                         Runs::Revit
                     } else {
                         Runs::Both
@@ -266,6 +266,14 @@ impl Server {
                 }
             }
             self.preview(&task, &mut check).await;
+            if let FileSource::Gathered(from) = &task.files {
+                if catalogue.template(from).is_ok_and(|t| t.cloud_models) {
+                    check.files = Some(
+                        "cloud models gathered by an earlier step, opened live, not detached"
+                            .into(),
+                    );
+                }
+            }
             checks.push(check);
         }
         Ok(checks)
@@ -282,7 +290,10 @@ impl Server {
         }
         match provider::resolve(&task.files, &self.settings.data_folder).await {
             Ok(files) => {
-                let missing = files.iter().filter(|f| !f.is_file()).count();
+                let missing = files
+                    .iter()
+                    .filter(|f| !f.is_file() && !crate::cloud::is_cloud(f))
+                    .count();
                 if missing > 0 {
                     check.problems.push(match missing {
                         1 => "1 file does not exist".to_string(),

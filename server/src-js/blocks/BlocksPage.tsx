@@ -176,7 +176,7 @@ export function BlocksPage() {
   const fileSets = [...new Set(blocks.flatMap((b) => [b.uses_files, b.provides_files]).filter((s) => !!s))];
   const form = editing?.form;
   const copying = !!editing && (!editing.name || !!form?.copy);
-  const scriptChoice = (key: "script" | "after", label: string, none: string) => (
+  const scriptChoice = (key: "script" | "before" | "after", label: string, none: string) => (
     <label className="wide">
       {label}
       <select value={form![key]} onChange={(e) => change({ [key]: e.target.value })}>
@@ -276,7 +276,7 @@ export function BlocksPage() {
                     <div className="row">
                       <label>Sent to project{" "}
                         <select value={form.project}
-                                onChange={(e) => change({ project: e.target.value, script: "", after: "" })}>
+                                onChange={(e) => change({ project: e.target.value, script: "", before: "", after: "" })}>
                           <option value="">choose…</option>
                           {projects.map((p) => <option key={p}>{p}</option>)}
                         </select>
@@ -284,7 +284,17 @@ export function BlocksPage() {
                     </div>
                     <div className="row">{scriptChoice("script", "Script which does the work", "choose…")}</div>
                     {!form.gathers && (
-                      <div className="row">{scriptChoice("after", "Run outside Revit afterwards", "nothing")}</div>
+                      <>
+                        <div className="row">{scriptChoice("before", "Run outside Revit first", "nothing")}</div>
+                        <div className="row">{scriptChoice("after", "Run outside Revit afterwards", "nothing")}</div>
+                        {form.after && (
+                          <label className="row">
+                            <input type="checkbox" checked={form.afterAlways}
+                                   onChange={(e) => change({ afterAlways: e.target.checked })} />
+                            Run it even if files failed, or none were processed
+                          </label>
+                        )}
+                      </>
                     )}
                   </>
                 )}

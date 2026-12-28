@@ -89,7 +89,7 @@ impl Files<'_> {
     async fn one(&self, index: usize) {
         let task = self.task;
         let path = self.change(|report| report.files[index].path.clone());
-        if !path.is_file() {
+        if !path.is_file() && !crate::cloud::is_cloud(&path) {
             self.change(|report| report.files[index].state = FileState::MissingFile);
         } else {
             for attempt in 1..=task.on_failure.retries.saturating_add(1) {
