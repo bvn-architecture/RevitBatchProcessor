@@ -11,18 +11,20 @@
   #blocks { flex: 1; min-height: 0; max-height: none; }
 }
 .flows-page ul, .flows-page ol { list-style: none; padding: 0; margin: 0; }
-.flows-page .card { padding: .6rem .8rem; }
-.flows-page .block { margin-bottom: .5rem; cursor: grab; }
+/* Blocks and steps are rows, marked like the recent runs: a line in front */
+.flows-page .card { border: 0; border-top: 1px solid var(--line); border-left: 3px solid transparent;
+                    border-radius: 0; padding: .5rem .6rem; }
+.flows-page .block { cursor: grab; }
 .flows-page .row { gap: .75rem; align-items: baseline; }
 .flows-page .soft { font-size: .9rem; }
 .link { text-align: center; color: var(--soft); min-height: 1.6rem; font-size: .9rem; }
-/* The frame says where a block's scripts run. A wrong step is marked inside it. */
-.flows-page .card.runs-revit { border: .5em solid var(--runs-revit); }
-.flows-page .card.runs-outside { border: .5em solid var(--runs-outside); }
-.flows-page .card.runs-both { border: .5em solid var(--runs-both); }
-.flows-page .step.wrong { outline: 3px solid var(--bad); outline-offset: -3px; }
+/* The line says where a block's scripts run. A wrong step is tinted. */
+.flows-page .card.runs-revit { border-left-color: var(--runs-revit); }
+.flows-page .card.runs-outside { border-left-color: var(--runs-outside); }
+.flows-page .card.runs-both { border-left-color: var(--runs-both); }
+.flows-page .step.wrong { background: color-mix(in srgb, var(--bad) 10%, transparent); }
 .flows-page .legend { display: flex; flex-wrap: wrap; gap: .25rem .75rem; margin-top: .5rem; }
-.legend span { border-left: 1em solid; padding-left: .3rem; }
+.legend span { border-left: 3px solid; padding-left: .3rem; }
 .legend .runs-revit { border-color: var(--runs-revit); }
 .legend .runs-outside { border-color: var(--runs-outside); }
 .legend .runs-both { border-color: var(--runs-both); }
