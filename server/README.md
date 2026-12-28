@@ -101,6 +101,15 @@ Runs start oldest first. Several go at once when there is room, with these rules
 
 The status page says what each queued run is waiting for.
 
+**Scripts before and after.** A task may name `before` scripts, run outside Revit before the files are looked for
+(if one fails, no file is opened), and `after` scripts, run once the files are done. `after` is skipped if no file
+succeeded or the run was stopped early, unless `"after_always": true`. An `after` script gets each file, its state
+and message from `rbp.results()`. Cancelling a run runs neither.
+
+**Cloud models.** A file list may name a cloud model as RBP does, `<Revit version> <project id> <model id> [region]`
+with region `US`, `EU` or `AUS`. The server passes the line to RBP as it is, and rejects an unknown region or a
+missing version. RBP opens a cloud model **live**: detach does not apply. It needs a licensed, signed in Revit.
+
 ## Chains
 
 A chain is a file in the library's `_chains` folder: `{ "tasks": ["family-report",

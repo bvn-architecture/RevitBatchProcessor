@@ -269,7 +269,7 @@ impl Server {
             if let FileSource::Gathered(from) = &task.files {
                 if catalogue.template(from).is_ok_and(|t| t.cloud_models) {
                     check.files = Some(
-                        "cloud models gathered by an earlier step, opened live, not detached"
+                        "from a list gathered by an earlier step; cloud models in it are opened live, not detached"
                             .into(),
                     );
                 }
