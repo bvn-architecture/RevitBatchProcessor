@@ -17,6 +17,8 @@ interface Lists {
 
 const flowUrl = (name: string) => `/api/flows/${encodeURIComponent(name)}`;
 
+const FIELDS = "input, select, textarea, button, summary, [tabindex]";
+
 export function FlowsPage() {
   const [lists, setLists] = useState<Lists>({ blocks: [], flows: [], projects: [] });
   const [problem, setProblem] = useState("");
@@ -175,12 +177,13 @@ export function FlowsPage() {
   };
 
   // Ctrl+S saves once the field being typed in has been taken, which needs a new draw of the page
-  const [saveKey, setSaveKey] = useState<{ field: Element | null } | null>(null);
+  const [saveKey, setSaveKey] = useState<{ at: number } | null>(null); // the field's place
   useEffect(() => {
     if (!saveKey) return;
     setSaveKey(null);
     if (steps.length) void save();
-    if (saveKey.field instanceof HTMLElement && saveKey.field.isConnected) saveKey.field.focus();
+    // by place, as a field which gave its value is drawn anew
+    document.querySelectorAll<HTMLElement>(FIELDS)[saveKey.at]?.focus();
   }, [saveKey]);
 
   // no list of dependencies: the keys act on the page as it is now
@@ -191,9 +194,10 @@ export function FlowsPage() {
       if (key === "s") {
         event.preventDefault();
         const field = document.activeElement;
+        const at = [...document.querySelectorAll(FIELDS)].indexOf(field!);
         // a field gives its value when it is left
         if (field instanceof HTMLElement) field.blur();
-        setSaveKey({ field });
+        setSaveKey({ at });
       }
       // in a field it is the field's own undo
       const typing = event.target instanceof HTMLElement && event.target.matches("input:not([type=checkbox]), textarea");
