@@ -172,7 +172,8 @@ The web page does the same: **Live session…** beside a project, then pick or s
   "keep its changes" (`--keep`). Saving, synchronising and files it writes are not undone.
 - The script and the modules in the script folders and shared libraries are read again for
   every run, so edits apply at once. `rbp` works; each run gets its own output folder.
-- A session holds the server until it is ended or has been idle for 30 minutes. Other runs wait.
+- A session takes one Revit place until it is ended or has been idle for 30 minutes. Other runs
+  of its project wait; see [The queue](#the-queue).
 - A script which takes more than 10 minutes ends the session, as Revit has to be closed to
   stop it.
 
