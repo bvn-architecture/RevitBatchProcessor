@@ -3,10 +3,16 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { Changes } from "./Changes";
+
 export interface Question {
   title: string;
   /** Lines are kept. */
   body?: string;
+  /** Said apart and marked, e.g. that models change. */
+  warning?: string;
+  /** A numbered list; `changes` marks those which change models. */
+  items?: { text: string; changes: boolean }[];
   /** What the button which goes ahead says. */
   confirm: string;
   /** Defaults to "Cancel". `null` for something only to be read. */
@@ -70,7 +76,15 @@ function Dialog({ open }: { open: Open }) {
     <dialog ref={box} aria-labelledby="dialog-title" onCancel={(e) => { e.preventDefault(); settle(null); }}>
       <form onSubmit={(e) => { e.preventDefault(); settle(typed); }}>
         <h2 id="dialog-title">{question.title}</h2>
+        {question.warning && <p className="warning bad">{question.warning}</p>}
         {question.body && <p className="path">{question.body}</p>}
+        {question.items && (
+          <ol>
+            {question.items.map((item, i) => (
+              <li key={i} className="path">{item.text} {item.changes && <Changes />}</li>
+            ))}
+          </ol>
+        )}
         {question.field && (
           <label>
             {question.field.label}

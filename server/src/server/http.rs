@@ -47,6 +47,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/flows", get(page))
         .route("/settings", get(page))
         .route("/blocks", get(page))
+        .route("/help", get(page))
         .route("/app.js", get(app_js))
         .route("/app.css", get(app_css))
         .nest("/api", api)

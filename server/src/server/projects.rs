@@ -126,9 +126,9 @@ impl Server {
                 files: Some(match &task.files {
                     FileSource::List(files) => format!("{} listed files", files.len()),
                     FileSource::Folder { path, .. } => format!("files in {}", path.display()),
-                    FileSource::Script(script) => format!("chosen by {}", file_name(script)),
+                    FileSource::Script(_) => "chosen by a script".to_string(),
                     FileSource::Command { program, .. } => format!("listed by {program}"),
-                    FileSource::Gathered(from) => format!("gathered by {from}"),
+                    FileSource::Gathered(_) => "gathered by an earlier step".to_string(),
                 }),
                 scripts: task
                     .scripts

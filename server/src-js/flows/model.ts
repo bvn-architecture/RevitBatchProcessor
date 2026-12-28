@@ -99,8 +99,7 @@ export function gatherer(blocks: Block[], steps: Step[], b: Block, index: number
 }
 
 /** In words, as the line's colour alone does not tell everyone. */
-export const whereText = (b: Block): string =>
-  [b.runs ? RUNS[b.runs] : "", b.changes_models ? "changes models" : ""].filter((t) => !!t).join(" · ");
+export const whereText = (b: Block): string => (b.runs ? RUNS[b.runs] : "");
 
 export const filesText = (b: Block): string =>
   b.provides_files ? `gathers: ${b.provides_files}` : `files: ${b.uses_files}`;

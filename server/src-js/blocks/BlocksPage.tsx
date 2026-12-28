@@ -313,9 +313,9 @@ export function BlocksPage() {
                   + setting
                 </button>
               </Section>
-              <Section title="Reads the output of" hint="Tasks whose output the script reads with rbp.output_of.">
+              <Section title="Reads the output of" hint="Blocks whose output the script reads with rbp.output_of.">
                 <Choices chosen={form.needsOutputOf} set={(names) => change({ needsOutputOf: names })}
-                         unknownText="there is no such task"
+                         unknownText="there is no such block"
                          choices={blocks.filter((b) => b.name !== editing.name)
                            .map((b) => ({ name: b.name, label: b.title || b.name, detail: "" }))} />
               </Section>

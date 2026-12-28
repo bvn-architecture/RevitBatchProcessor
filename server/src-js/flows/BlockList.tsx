@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Changes } from "../ui/Changes";
 import { type Block, filesText, frame, matching, RUNS, type Step, whereText } from "./model";
 
 export function BlockList({ blocks, steps, add }: { blocks: Block[]; steps: Step[]; add: (task: string) => void }) {
@@ -26,6 +27,7 @@ export function BlockList({ blocks, steps, add }: { blocks: Block[]; steps: Step
                     {!b.error && `${filesText(b)} · ${whereText(b)}`}
                     {used > 0 && ` · in the flow${used > 1 ? ` ${used} times` : ""}`}
                   </span>
+                  {b.changes_models && <> <Changes /></>}
                 </summary>
                 {b.description && <div className="soft">{b.description}</div>}
                 {b.made && <a href={`/blocks?name=${encodeURIComponent(b.name)}`}>Edit</a>}

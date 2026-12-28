@@ -93,11 +93,11 @@ export function FilesSection({ form, change, scripts, wanted }:
   SectionProps & { scripts: string[]; wanted: string[] }) {
   const add = (name: string) => change({ files: [...form.files, fileRow(name)] });
   return (
-    <Section title="File sets" warn={wanted.length ? "A chosen task needs a file set" : undefined}
-           hint="Named sets of files. A task says which name it works on.">
+    <Section title="File sets" warn={wanted.length ? "A chosen block needs a file set" : undefined}
+           hint="Named sets of files. A block says which name it works on.">
       {wanted.map((name) => (
         <div key={name} className="row bad">
-          A chosen task needs the file set “{name}”.
+          A chosen block needs the file set “{name}”.
           <button type="button" onClick={() => add(name)}>Add it</button>
         </div>
       ))}
@@ -114,11 +114,11 @@ export function ValuesSection({ form, change, wanted }: SectionProps & { wanted:
   const add = (name: string) => change({ values: [...form.values, { name, value: "" }] });
   const set = (i: number, row: ValueRow) => change({ values: replaced(form.values, i, row) });
   return (
-    <Section title="Values" warn={wanted.length ? "A chosen task needs a value" : undefined}
+    <Section title="Values" warn={wanted.length ? "A chosen block needs a value" : undefined}
            hint="Handed to the scripts, e.g. a view name prefix.">
       {wanted.map((name) => (
         <div key={name} className="row bad">
-          A chosen task needs the value “{name}”.
+          A chosen block needs the value “{name}”.
           <button type="button" onClick={() => add(name)}>Add it</button>
         </div>
       ))}
@@ -145,8 +145,8 @@ const needs = (t: Task): string => t.error ? "has a mistake" : [
 export function TasksSection({ form, change, tasks, warn }:
   SectionProps & { tasks: Task[]; warn: string | undefined }) {
   return (
-    <Section title={`Tasks · ${form.tasks.length} chosen`} warn={warn}
-           hint="Which tasks the status page offers to run on this project. Flows can use any.">
+    <Section title={`Blocks · ${form.tasks.length} chosen`} warn={warn}
+           hint="Which blocks the status page offers to run on this project. Flows can use any.">
       <Choices unknownText="not in the script library" chosen={form.tasks} set={(names) => change({ tasks: names })}
                choices={tasks.map((t) => ({ name: t.name, label: t.title || t.name, detail: needs(t) }))} />
     </Section>
@@ -156,8 +156,8 @@ export function TasksSection({ form, change, tasks, warn }:
 export function ChainsSection({ form, change, chains, warn }:
   SectionProps & { chains: Chain[]; warn: string | undefined }) {
   return (
-    <Section title={`Chains · ${form.chains.length} chosen`} warn={warn}
-           hint="Tasks run one after another, from the script library.">
+    <Section title={`Library flows · ${form.chains.length} chosen`} warn={warn}
+           hint="Flows of the script library which the status page offers for this project.">
       <Choices unknownText="not in the script library" chosen={form.chains} set={(names) => change({ chains: names })}
                choices={chains.map((c) => ({ name: c.name, label: c.name, detail: c.error ?? c.tasks.join(" → ") }))} />
     </Section>

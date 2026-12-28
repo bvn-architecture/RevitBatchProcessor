@@ -156,7 +156,9 @@ export function SettingsPage() {
               : <label className="name">Name <input maxLength={60} value={newName}
                                                     onChange={(e) => setNewName(e.target.value)} /></label>}
             {!!editing.problems.length && (
-              <ul className="problems bad">{editing.problems.map((p) => <li key={p} className="path">{p}</li>)}</ul>
+              <ul className="problems bad">{editing.problems.map((p) => (
+                <li key={p} className="path">{p.replace(/^task /, "Block ").replace(/^chain /, "Library flow ")}</li>
+              ))}</ul>
             )}
             <div className="bar">
               <button type="button" className="link" onClick={() => openAll(true)}>Expand all</button>

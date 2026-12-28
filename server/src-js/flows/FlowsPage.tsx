@@ -27,7 +27,7 @@ export function FlowsPage() {
   const [loads, setLoads] = useState(0); // closes the settings of the flow before
   const [checks, setChecks] = useState<Check[]>([]); // one for each step, in order
   const [result, setResult] = useState({ text: "", good: true });
-  const [removed, setRemoved] = useState<Step[] | null>(null); // the steps before one was removed
+  const [past, setPast] = useState<Step[][]>([]); // the steps before each change, for undo
   const [queued, setQueued] = useState(false);
 
   const { blocks, flows } = lists;
@@ -37,7 +37,6 @@ export function FlowsPage() {
 
   const say = (text: string, good = false) => {
     setResult({ text, good });
-    setRemoved(null);
     setQueued(false);
   };
   const reload = useCallback(async () => {
@@ -90,6 +89,7 @@ export function FlowsPage() {
 
   /** Every change makes the last check, and what was said, out of date. */
   const edit = (next: Step[]) => {
+    if (next !== steps) setPast((before) => [...before.slice(-49), steps]);
     setSteps(next);
     setChecks([]);
     say("", true);
@@ -104,11 +104,21 @@ export function FlowsPage() {
     if (kind === "step") edit(move(steps, Number(value), Math.min(at, steps.length - 1)));
   };
 
+  const undo = () => {
+    const before = past[past.length - 1];
+    if (!before) return;
+    setPast(past.slice(0, -1));
+    setSteps(before);
+    setChecks([]);
+    say("Undone.", true);
+  };
+
   const load = (flow: Flow | null) => {
     setLoaded(flow && { ...flow, steps: flow.steps.map(saved) });
     edit(flow ? flow.steps.map(onPage) : []);
     setName(flow?.name ?? "");
     setLoads(loads + 1);
+    setPast([]);
   };
 
   const check = async () => {
@@ -164,6 +174,26 @@ export function FlowsPage() {
     }
   };
 
+  // no list of dependencies: the keys act on the page as it is now
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || document.querySelector("dialog")) return;
+      const key = event.key.toLowerCase();
+      if (key === "s") {
+        event.preventDefault();
+        if (steps.length) void save();
+      }
+      // in a field it is the field's own undo
+      const typing = event.target instanceof HTMLElement && event.target.matches("input:not([type=checkbox]), textarea");
+      if (key === "z" && !typing) {
+        event.preventDefault();
+        undo();
+      }
+    };
+    addEventListener("keydown", keys);
+    return () => removeEventListener("keydown", keys);
+  });
+
   const remove = async () => {
     if (!loaded) return;
     if (!await confirmed({ title: `Delete the flow "${loaded.name}"?`, confirm: "Delete", danger: true })) return;
@@ -188,7 +218,7 @@ export function FlowsPage() {
             <option value="">New flow</option>
             {flows.map((f) => (
               <option key={f.name} value={f.name}>
-                {f.name + (f.saved ? "" : " (script library)") + (f.error ? " — has a mistake" : "")}
+                {f.name + (f.saved ? "" : " (library)") + (f.error ? " — has a mistake" : "")}
               </option>
             ))}
           </select>
@@ -214,31 +244,38 @@ export function FlowsPage() {
               <StepCard key={`${loads} ${step.key}`} step={step} index={index} steps={steps} blocks={blocks}
                         check={checks[index]}
                         change={(next) => edit(steps.map((s, i) => (i === index ? next : s)))}
-                        toggle={(off) => setSteps(steps.map((s, i) => (i === index ? { ...s, off } : s)))}
+                        toggle={(off) => {
+                          setPast([...past, steps]);
+                          setSteps(steps.map((s, i) => (i === index ? { ...s, off } : s)));
+                        }}
                         move={(to) => edit(move(steps, index, to))}
                         remove={() => {
                           edit(steps.filter((_, i) => i !== index));
                           say(`Removed ${title(step.task)}.`, true);
-                          setRemoved(steps);
                         }}
                         drop={(event) => dropped(event, index)} />
             ))}
           </ol>
           <div className="drop soft" onDragOver={(e) => e.preventDefault()}
                onDrop={(e) => dropped(e, steps.length)}>
-            Add a block with + or drag it here.
+            {steps.length ? "Add a block with + or drag it here." : (
+              <>
+                A flow runs blocks from the top. Add one with + or drag it here, then Check, Save or Run.{" "}
+                <a href="/help">How it works</a>
+              </>
+            )}
           </div>
           <div className="bar actions">
+            <button disabled={!past.length} title="Ctrl+Z" onClick={undo}>Undo</button>
             <button disabled={!steps.length} onClick={() => void check()}>Check</button>
-            <button disabled={!steps.length} onClick={() => void save()}>Save</button>
+            <button disabled={!steps.length} title="Ctrl+S" onClick={() => void save()}>Save</button>
             <button className="primary" disabled={!steps.length} onClick={() => void run()}>Run</button>
             <button className="danger" disabled={!flows.find((f) => f.name === loaded?.name)?.saved}
                     onClick={() => void remove()}>Delete</button>
             <span role="status" className={result.good ? "good" : "bad"}>{result.text}</span>
-            {removed && <button onClick={() => { edit(removed); setRemoved(null); }}>Undo</button>}
             {queued && <a href="/">Follow it on the status page</a>}
             {loaded && !loaded.saved && (
-              <span className="soft">From the script library: saving makes your own copy.</span>
+              <span className="soft">A library flow: saving makes your own copy.</span>
             )}
           </div>
         </section>

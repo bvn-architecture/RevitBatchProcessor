@@ -9,6 +9,7 @@ import { clock, fileName, words } from "./format";
 import { ProjectRow } from "./Projects";
 import { CancelButton, Current, RecentRun, type ShowConsole } from "./Runs";
 import { outcome, parts, tabTitle } from "./summary";
+import { BlocksContext, useLoadedBlocks } from "./titles";
 import type { SavedFlow } from "./types";
 import { Session } from "./Session";
 import "./style.css";
@@ -20,6 +21,7 @@ export function StatusPage() {
   const [state, setState] = useState("");
   const [onlyBad, setOnlyBad] = useState(false);
   const [only, setOnly] = useState(""); // a project
+  const blocks = useLoadedBlocks();
   const [flows, setFlows] = useState<SavedFlow[]>([]);
   useEffect(() => {
     void read<SavedFlow[]>("/api/flows").then((all) => setFlows(all.filter((f) => f.saved))).catch(() => {});
@@ -67,6 +69,7 @@ export function StatusPage() {
     && ![...waiting, ...recent].some((r) => r.id === console_.watched.run);
 
   return (
+    <BlocksContext.Provider value={blocks}>
     <div className="page status-page">
       <Header title="Status" />
       {problem && (
@@ -99,7 +102,8 @@ export function StatusPage() {
           {!batches.length && (
             <div className="card soft">
               {!status ? (problem ? "Nothing to show." : "Loading…")
-                : status.running.length ? "Only the live session, above." : "Nothing is running."}
+                : status.running.length ? "Only the live session, above."
+                : <>Nothing is running. Open a project to run a block or a flow. <a href="/help">How it works</a></>}
             </div>
           )}
           {!!status?.queued.length && (
@@ -185,5 +189,6 @@ export function StatusPage() {
         )}
       </div>
     </div>
+    </BlocksContext.Provider>
   );
 }

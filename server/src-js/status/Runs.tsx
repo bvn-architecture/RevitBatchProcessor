@@ -4,6 +4,9 @@ import { confirmed } from "../ui/dialog";
 import type { Act } from "./actions";
 import { elapsed, fileName, words } from "./format";
 import { read } from "../ui/api";
+import { cause, shortPaths } from "../ui/cause";
+import { CHANGES } from "../ui/runQuestion";
+import { useNames } from "./titles";
 import { duration, ordered, outcome, parts, unsuccessfulFiles, when } from "./summary";
 import type { FileReport, Request, Run } from "./types";
 
@@ -12,13 +15,26 @@ export type ShowConsole = (run: Run, log: FileReport | "list" | "after") => void
 const StateText = ({ state }: { state: string }) => <span className={state}>{words(state)}</span>;
 const Bar = ({ value, max }: { value: number; max: number }) => <progress value={value} max={Math.max(max, 1)} />;
 const chainText = (chain: { name: string; step: number; of: number }) =>
-  `Chain ${chain.name}: step ${chain.step} of ${chain.of}`;
+  `Flow ${chain.name}: step ${chain.step} of ${chain.of}`;
+
+/** What went wrong in a line, with the whole message behind it. */
+function Message({ text }: { text: string }) {
+  const short = cause(text);
+  if (short === text.trim()) return <div className="bad path">{short}</div>;
+  return (
+    <details className="message">
+      <summary><span className="bad path">{short}</span> <span className="soft">· whole message</span></summary>
+      <pre>{shortPaths(text)}</pre>
+    </details>
+  );
+}
 
 export function CancelButton({ run, act }: { run: Run; act: Act }) {
+  const names = useNames();
   return (
     <button className="danger" onClick={async () => {
       const yes = await confirmed({
-        title: `Cancel "${run.task}"?`, body: "Files not yet finished are left undone.",
+        title: `Cancel "${names.run(run)}"?`, body: "Files not yet finished are left undone.",
         confirm: "Cancel run", cancel: "Keep it", danger: true,
       });
       if (yes) void act(`/api/runs/${run.id}/cancel`);
@@ -69,9 +85,10 @@ export function Current({ run, act, show, console }:
   { run: Run; act: Act; show: ShowConsole; console: ReactNode }) {
   const done = run.files.filter((f) => !["pending", "running"].includes(f.state)).length;
   const failed = unsuccessfulFiles(run.files);
+  const names = useNames();
   return (
     <>
-      <div className="row"><strong>{run.task}</strong><CancelButton run={run} act={act} /></div>
+      <div className="row"><strong>{names.run(run)}</strong><CancelButton run={run} act={act} /></div>
       {run.chain && <div className="soft">{chainText(run.chain)}</div>}
       <div className="soft">
         {run.files.length
@@ -79,7 +96,7 @@ export function Current({ run, act, show, console }:
           : "Finding files…"}
       </div>
       <Bar value={done} max={run.files.length} />
-      {run.message && <div>{run.message}</div>}
+      {run.message && <Message text={run.message} />}
       <OutsideButtons run={run} show={show} />
       {!!failed.length && (
         <ul className="failed-files">
@@ -89,7 +106,7 @@ export function Current({ run, act, show, console }:
                 <span className="path"><strong>{fileName(file.path)}</strong></span>
                 <span><StateText state={file.state} /> <ConsoleButton run={run} file={file} show={show} /></span>
               </div>
-              {file.message && <pre>{file.message}</pre>}
+              {file.message && <Message text={file.message} />}
             </li>
           ))}
         </ul>
@@ -105,12 +122,12 @@ export function Current({ run, act, show, console }:
 
 export function RequestRow({ request, project }: { request: Request; project: string }) {
   return (
-    <li className="line">
+    <li className={request.state === "failed" ? "line run unsuccessful" : "line"}>
       <div className="row">
         <span className="path">{request.number}. {request.script}</span>
         <StateText state={request.state} />
       </div>
-      {request.message && <pre>{request.message}</pre>}
+      {request.message && <Message text={request.message} />}
       <div className="soft path">Output: {request.output_folder}</div>
       {request.state === "succeeded" && (
         <a href={`/blocks?project=${encodeURIComponent(project)}&script=${encodeURIComponent(request.script)}`}>
@@ -124,16 +141,23 @@ export function RequestRow({ request, project }: { request: Request; project: st
 function Again({ run, act }: { run: Run; act: Act }) {
   // as the server chooses them: everything which did not succeed
   const failed = run.files.filter((f) => f.state !== "succeeded").length;
+  const names = useNames();
   const ask = async (text: string, failed_only: boolean) => {
     const { task } = parts(run);
-    const blocks = await read<{ name: string; changes_models?: boolean }[]>("/api/blocks").catch(() => []);
-    const changes = !!blocks.find((b) => b.name === task)?.changes_models;
+    const blocks = await read<{ name: string; changes_models?: boolean }[]>("/api/blocks").catch(() => null);
+    // if that cannot be told, ask as though it does
+    const changes = !blocks || !!blocks.find((b) => b.name === task)?.changes_models;
     const count = failed_only ? failed : run.files.length;
     const lines = [
-      changes ? "THIS CHANGES MODELS. Running it again can apply a change twice." : "",
       count ? `Files: ${count}` : "The files are chosen when it runs.",
+      run.chain ? "Only this step of the flow is run." : "",
     ];
-    const question = { title: `${text}: "${run.task}"?`, body: lines.filter((l) => !!l).join("\n") };
+    const warning = !blocks ? "Could not check whether this changes models."
+      : changes ? `${CHANGES} Running it again can apply a change twice.` : "";
+    const question = {
+      title: `${text}: "${names.run(run)}"?`, body: lines.filter((l) => !!l).join("\n"),
+      ...(warning ? { warning } : {}),
+    };
     if (await confirmed({ ...question, confirm: "Run", danger: changes })) {
       void act(`/api/runs/${run.id}/again`, { failed_only });
     }
@@ -166,20 +190,21 @@ export function RecentRun({ run, act, show, watching, console }: RecentProps) {
     if (watching) setOpen(true);
   }, [watching]);
   const { text, bad } = outcome(run);
+  const names = useNames();
   return (
     <li className={bad ? "line run unsuccessful" : "line run"}>
       <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>
           <span className="summary">
             <span className="state"><StateText state={run.state} /></span>
-            <span className="path task">{run.task}</span>
+            <span className="path task">{names.run(run)}</span>
             <span className={"outcome " + (bad ? "bad" : "soft")}>{text}</span>
             <span className="soft took">{duration(run)}</span>
             <span className="soft at">{when(Number(run.id))}</span>
           </span>
         </summary>
         <div className="detail">
-        {run.message && <pre>{run.message}</pre>}
+        {run.message && <Message text={run.message} />}
         {run.chain && <div className="soft">{chainText(run.chain)}</div>}
         {run.output_folder && <div className="soft path">Output: {run.output_folder}</div>}
         {run.library_commit && <div className="soft">Script library: {run.library_commit}</div>}
@@ -201,7 +226,7 @@ export function RecentRun({ run, act, show, watching, console }: RecentProps) {
                   <ConsoleButton run={run} file={file} show={show} />
                 </span>
               </div>
-              {file.message && <pre>{file.message}</pre>}
+              {file.message && <Message text={file.message} />}
               {file.log_folder && file.state !== "succeeded"
                 && <div className="soft path">Logs: {file.log_folder}</div>}
               {watching === `files/${index}` && console}

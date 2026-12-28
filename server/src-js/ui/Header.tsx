@@ -13,7 +13,7 @@ function useVersion(): string {
   return version;
 }
 
-const PAGES = [["/", "Status"], ["/flows", "Flows"], ["/blocks", "Blocks"], ["/settings", "Settings"]] as const;
+const PAGES = [["/", "Status"], ["/flows", "Flows"], ["/blocks", "Blocks"], ["/settings", "Settings"], ["/help", "Help"]] as const;
 
 /** The heading of every page, with the ways to the others. */
 export function Header({ title }: { title: string }) {

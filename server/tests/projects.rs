@@ -223,7 +223,7 @@ async fn projects_are_listed_with_their_mistakes() {
     let tasks = &projects[2]["tasks"];
     assert_eq!(tasks[0]["error"], Value::Null, "{tasks}");
     assert_eq!(tasks[0]["scripts"], json!(["export.py", "report.py"]));
-    assert_eq!(tasks[1]["files"], "chosen by select.py");
+    assert_eq!(tasks[1]["files"], "chosen by a script");
     assert!(tasks[2]["error"].as_str().unwrap().contains("missing"));
     let chains = &projects[1]["chains"];
     assert_eq!(chains[0]["error"], Value::Null, "{chains}");
@@ -730,7 +730,10 @@ async fn a_gathering_step_hands_its_files_to_later_steps() {
     let check = json!({"project": "house", "steps": steps});
     let (_, result) = post(&app, "/api/flow-check", check).await;
     assert_eq!(result[1]["problems"], json!([]), "{result}");
-    assert_eq!(result[1]["files"], "gathered by gather when the flow runs");
+    assert_eq!(
+        result[1]["files"],
+        "gathered by an earlier step when the flow runs"
+    );
     let backwards = json!({"project": "house",
                            "steps": [{"task": "process"}, {"task": "gather"}]});
     let (_, result) = post(&app, "/api/flow-check", backwards).await;

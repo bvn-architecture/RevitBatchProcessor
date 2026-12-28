@@ -271,13 +271,12 @@ impl Server {
     }
 
     async fn preview(&self, task: &Task, check: &mut StepCheck) {
-        if let FileSource::Gathered(from) = &task.files {
-            check.files = Some(format!("gathered by {from} when the flow runs"));
+        if let FileSource::Gathered(_) = &task.files {
+            check.files = Some("gathered by an earlier step when the flow runs".to_string());
             return;
         }
-        if let FileSource::Script(script) = &task.files {
-            let name = script.file_name().unwrap_or_default().to_string_lossy();
-            check.files = Some(format!("chosen by {name} when the step runs"));
+        if let FileSource::Script(_) = &task.files {
+            check.files = Some("chosen by a script when the step runs".to_string());
             return;
         }
         match provider::resolve(&task.files, &self.settings.data_folder).await {

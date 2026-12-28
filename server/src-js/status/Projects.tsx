@@ -3,7 +3,9 @@ import { useState } from "react";
 import { projectUrl, read } from "../ui/api";
 import { ask, tell } from "../ui/dialog";
 import type { Act } from "./actions";
+import { Changes } from "../ui/Changes";
 import { mayRun } from "../ui/runQuestion";
+import { useNames } from "./titles";
 import type { Chain, Project, SavedFlow, Task } from "./types";
 
 interface Props {
@@ -16,6 +18,7 @@ interface Props {
 
 function TaskRow({ project, task, busy, act }: Props & { task: Task }) {
   const title = task.title || task.name;
+  const names = useNames();
   const run = async () => {
     const warning = busy.includes(`${project.name}: ${task.name}`) ? "It is ALREADY queued or running." : "";
     const plan = {
@@ -27,7 +30,7 @@ function TaskRow({ project, task, busy, act }: Props & { task: Task }) {
   return (
     <li className="line">
       <div className="row">
-        <span>{title}</span>
+        <span>{title} {names.changes([task.name]) && <Changes />}</span>
         {task.error ? <span className="error">error</span> : <button onClick={run}>Run</button>}
       </div>
       {task.error && <pre className="error">{task.error}</pre>}
@@ -37,6 +40,7 @@ function TaskRow({ project, task, busy, act }: Props & { task: Task }) {
 
 function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
   const [skipped, setSkipped] = useState<number[]>([]); // places in the chain, as a task may be in it twice
+  const names = useNames();
   const run = async () => {
     const skip = chain.tasks.flatMap((_, i) => (skipped.includes(i) ? [i + 1] : []));
     const steps = chain.tasks.filter((_, i) => !skipped.includes(i));
@@ -44,7 +48,7 @@ function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
     const running = steps.some((name) => busy.includes(`${project.name}: ${name}`));
     const plan = {
       project: project.name, steps: steps.map((task) => ({ task })), title: `Run "${chain.name}" on "${project.name}"?`,
-      confirm: "Run chain", warning: running ? "Some of it is ALREADY queued or running." : "",
+      confirm: "Run flow", name: names.title, warning: running ? "Some of it is ALREADY queued or running." : "",
     };
     if (await mayRun(plan)) {
       void act(`${projectUrl(project.name)}/chains/${encodeURIComponent(chain.name)}/run`, { skip });
@@ -53,8 +57,8 @@ function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
   return (
     <li className="line">
       <div className="row">
-        <span>Chain: {chain.name}</span>
-        {chain.error ? <span className="error">error</span> : <button onClick={run}>Run chain</button>}
+        <span>Flow: {chain.name} <span className="soft">library</span> {names.changes(chain.tasks) && <Changes />}</span>
+        {chain.error ? <span className="error">error</span> : <button onClick={run}>Run flow</button>}
       </div>
       {chain.error ? <pre className="error">{chain.error}</pre> : (
         <div className="soft">
@@ -64,7 +68,7 @@ function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
               <input type="checkbox" checked={!skipped.includes(i)}
                      onChange={(e) => setSkipped(e.target.checked
                        ? skipped.filter((s) => s !== i) : [...skipped, i])} />
-              {` ${name}  `}
+              {` ${names.title(name)}  `}
             </label>
           ))}
         </div>
@@ -74,9 +78,11 @@ function ChainRow({ project, chain, busy, act }: Props & { chain: Chain }) {
 }
 
 function FlowRow({ project, flow, act }: Props & { flow: SavedFlow }) {
+  const names = useNames();
   const run = async () => {
     const plan = {
       project: project.name, steps: flow.steps, title: `Run "${flow.name}" on "${project.name}"?`, confirm: "Run flow",
+      name: names.title,
     };
     if (await mayRun(plan)) {
       void act(`${projectUrl(project.name)}/flows/${encodeURIComponent(flow.name)}/run`, { skip: [] });
@@ -85,7 +91,7 @@ function FlowRow({ project, flow, act }: Props & { flow: SavedFlow }) {
   return (
     <li className="line">
       <div className="row">
-        <span>Flow: <a href={`/flows?flow=${encodeURIComponent(flow.name)}&project=${encodeURIComponent(project.name)}`}>{flow.name}</a></span>
+        <span>Flow: <a href={`/flows?flow=${encodeURIComponent(flow.name)}&project=${encodeURIComponent(project.name)}`}>{flow.name}</a> {names.changes(flow.steps.map((s) => s.task)) && <Changes />}</span>
         {flow.error ? <span className="error">error</span> : <button onClick={run}>Run flow</button>}
       </div>
     </li>

@@ -22,15 +22,15 @@ export interface Plan {
   name?: (task: string) => string;
 }
 
-/** The lines of the question, one for each step. */
-export function describe(checks: Check[], name: (task: string) => string = (task) => task): string {
-  const lines = checks.map((c, i) =>
-    `${i + 1}. ${name(c.task)}: ${c.files ?? "files not known"}${c.changes_models ? " (changes models)" : ""}`);
-  const changing = checks.some((c) => c.changes_models);
-  return [
-    changing ? "THIS CHANGES MODELS: files are saved, synchronised or moved." : "No step is marked as changing models.",
-    ...lines,
-  ].join("\n");
+export const CHANGES = "This changes models: files are saved, synchronised or moved.";
+
+/** One item for each step, and a warning if any of them changes models. */
+export function question(checks: Check[], name: (task: string) => string = (task) => task):
+  { warning?: string; items: { text: string; changes: boolean }[] } {
+  const items = checks.map((c) => ({
+    text: `${name(c.task)}: ${c.files ?? "files not known"}`, changes: !!c.changes_models,
+  }));
+  return { ...(items.some((i) => i.changes) ? { warning: CHANGES } : {}), items };
 }
 
 /** What would stop it, one line each. */
@@ -55,11 +55,12 @@ export async function mayRun(plan: Plan, found?: (checks: Check[]) => void): Pro
     await tell("It cannot be run yet", wrong.join("\n"));
     return false;
   }
-  const changing = checks.some((c) => c.changes_models);
+  const asked = question(checks, plan.name);
   return confirmed({
     title: plan.title,
-    body: [plan.warning, describe(checks, plan.name)].filter((part) => !!part).join("\n\n"),
+    ...asked,
+    ...(plan.warning ? { body: plan.warning } : {}),
     confirm: plan.confirm,
-    danger: changing,
+    danger: !!asked.warning,
   });
 }

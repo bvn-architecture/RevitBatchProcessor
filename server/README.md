@@ -145,6 +145,8 @@ values a step can set, e.g. a folder:
 }
 ```
 
+**Help** for those using the pages is at `/help`.
+
 **The status page** shows what is running and queued first, then finished runs with how many
 files did not succeed and how long they took; projects are started from the list beside them.
 If the server stops answering, the page says since when what it shows is out of date.

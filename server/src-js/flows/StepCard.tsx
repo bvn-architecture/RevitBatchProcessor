@@ -1,3 +1,4 @@
+import { Changes } from "../ui/Changes";
 import { CommitInput } from "./CommitInput";
 import { type Block, type Check, earlier, filesText, frame, gatherer, RUNS, type Step, whereText } from "./model";
 
@@ -40,7 +41,7 @@ function Settings({ step, block, change }: { step: Step; block: Block; change: (
           const { worksets: _, ...rest } = step;
           change(e.target.value ? { ...rest, worksets: e.target.value } : rest);
         }}>
-          <option value="">as the task ({block.worksets.replace("_", " ")})</option>
+          <option value="">as the block ({block.worksets.replace("_", " ")})</option>
           {WORKSETS.map((w) => <option key={w} value={w}>{w.replace("_", " ")}</option>)}
         </select>
       </label>
@@ -92,7 +93,13 @@ export function StepCard(props: Props) {
            title={block?.runs ? "Runs " + RUNS[block.runs] : undefined} draggable
            onDragStart={(e) => e.dataTransfer.setData("text/plain", "step:" + index)}
            onDragOver={(e) => e.preventDefault()}
-           onDrop={props.drop}>
+           onDrop={props.drop} tabIndex={0} aria-label={`Step ${index + 1}, ${title(step.task)}. Alt and arrows move it.`}
+           onKeyDown={(e) => {
+             const by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+             if (!e.altKey || !by) return;
+             e.preventDefault();
+             props.move(index + by);
+           }}>
         <div className="row">
           <strong>{index + 1}. {title(step.task)}</strong>
           <span className="controls">
@@ -112,8 +119,9 @@ export function StepCard(props: Props) {
               : `files: the ${block.uses_files} gathered by step ${from + 1}`}
             {block.needs_values.length ? ` · values: ${block.needs_values.join(", ")}` : ""}
             {` · ${whereText(block)}`}
+            {block.changes_models && <> <Changes /></>}
           </div>
-        ) : <div className="bad">There is no such task.</div>}
+        ) : <div className="bad">There is no such block.</div>}
         {!!block?.settings.length && (
           <div className="settings">
             {block.settings.map((s) => <Value key={s.name} step={step} declared={s} change={change} />)}

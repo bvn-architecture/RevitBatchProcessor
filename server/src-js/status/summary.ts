@@ -1,5 +1,6 @@
 // What the status page says of a run, apart from how it is drawn.
 
+import { cause } from "../ui/cause";
 import { elapsed } from "./format";
 import type { FileReport, Run } from "./types";
 
@@ -24,7 +25,7 @@ export function outcome(run: Run): { text: string; bad: boolean } {
   const all = run.files.length ? count(run.files.length, "file") : "";
   const bad = !FINE.includes(run.state);
   // with no file to count, say why
-  const why = !run.files.length && bad ? (run.message ?? "").split("\n")[0]!.slice(0, 70) : "";
+  const why = !run.files.length && bad ? cause(run.message ?? "") : "";
   if (why) return { text: why, bad };
   return { text: failed ? `${failed} of ${all} unsuccessful` : all, bad: !FINE.includes(run.state) };
 }
