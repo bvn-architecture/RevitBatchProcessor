@@ -388,3 +388,28 @@ Rules for the code: [`docs/task_server_coding_conventions.md`](../docs/task_serv
 ```
 cargo test
 ```
+## Reaching it from other machines
+
+As started, the server can be reached from its own machine only. To let others on the same network use it:
+
+1. Start it with `--listen 0.0.0.0:8740`.
+2. Have an administrator allow the port through Windows Firewall. Neither the server nor any installer does this
+   for you. In PowerShell run as administrator:
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "RBP task server" -Direction Inbound -Protocol TCP -LocalPort 8740 `
+     -Action Allow -Profile Domain,Private -RemoteAddress LocalSubnet
+   ```
+
+3. Open `http://<machine name>:8740` from another machine.
+
+`LocalSubnet` limits it to the machine's own subnet; widen `-RemoteAddress` if your users are on others. If Windows
+asked about `rbp-server.exe` earlier and the question was dismissed, it may have left a rule which blocks it, and a
+blocking rule wins: remove it under *Inbound Rules*.
+
+Anyone who can reach the port can watch runs and read logs without signing in; running and changing things needs
+the token. The traffic is plain HTTP, so the token can be read on the way: use it on a network you trust, and never
+forward the port to the internet.
+
+To remove the rule: `Remove-NetFirewallRule -DisplayName "RBP task server"`.
+
