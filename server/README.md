@@ -5,6 +5,13 @@ The existing GUI and command line are unaffected.
 
 **Status:** early. One end-to-end run has worked: Revit 2026.1 in viewer mode with RBP v1.13.0-beta.
 
+## Installing
+
+The installer, `RbpTaskServerSetup-<version>.exe`, installs for the current user without admin rights and needs
+Revit Batch Processor on the machine. See [installer/README-INSTALL.txt](installer/README-INSTALL.txt). It is built
+by `installer\build.ps1`, and on GitHub by the *Task server installer* workflow: a tag `task-server-<version>`
+attaches it to a release. The rest of this file also covers running the server from the source.
+
 ## Requirements on the Revit machine
 
 - An RBP release which matches Revit's .NET version. v1.13.1-beta is built for .NET 10

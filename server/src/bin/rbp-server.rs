@@ -64,7 +64,7 @@ impl Default for Config {
             viewer: false,
             listen: SocketAddr::from(([127, 0, 0, 1], 8740)),
             data: "rbp-data".into(),
-            wrapper: concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/task_wrapper.py").into(),
+            wrapper: default_wrapper(),
             scripts: Vec::new(),
             allow_commands: false,
             open_view: false,
@@ -75,6 +75,16 @@ impl Default for Config {
             libraries: BTreeMap::new(),
         }
     }
+}
+
+/// The one installed beside the program, otherwise that of the source it was built from.
+fn default_wrapper() -> PathBuf {
+    let installed = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join("scripts/task_wrapper.py")));
+    installed
+        .filter(|wrapper| wrapper.is_file())
+        .unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/task_wrapper.py").into())
 }
 
 impl Config {

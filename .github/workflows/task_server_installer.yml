@@ -1,0 +1,80 @@
+# Builds the task server's installer. A tag task-server-<version> attaches it to a release of
+# that name; any other run only keeps it as a run artifact and publishes nothing.
+name: Task server installer
+
+on:
+  push:
+    # path filters are not applied to tags
+    tags: [ "task-server-*" ]
+    branches: [ "task-server" ]
+    paths: [ "server/installer/**", ".github/workflows/task_server_installer.yml" ]
+  # offered once this file is on the default branch
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: powershell
+    working-directory: server
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "24"
+        cache: npm
+        cache-dependency-path: server/package-lock.json
+    - name: Test
+      run: cargo test
+    - name: The committed pages are current
+      run: |
+        npm ci
+        npm run typecheck
+        npm test
+        npm run build
+        $changes = git status --porcelain -- web/
+        if ($changes) { $changes; throw "The committed front end build is stale." }
+    - name: Build the installer
+      id: build
+      env:
+        # through the environment: a tag name is text someone else may choose
+        REF_TYPE: ${{ github.ref_type }}
+        REF_NAME: ${{ github.ref_name }}
+      run: |
+        if ($env:REF_TYPE -eq "tag") {
+          .\installer\build.ps1 -Version ($env:REF_NAME -replace '^task-server-', '')
+        } else {
+          .\installer\build.ps1
+        }
+        $setup = Get-ChildItem target\installer\*.exe | Select-Object -First 1
+        if (-not $setup) { throw "No installer was built" }
+        "setup=$($setup.FullName)" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+        "name=$($setup.BaseName)" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+    - name: Install, start and uninstall it
+      env:
+        SETUP: ${{ steps.build.outputs.setup }}
+      run: .\installer\smoke.ps1 -Setup $env:SETUP
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.build.outputs.name }}
+        path: ${{ steps.build.outputs.setup }}
+        if-no-files-found: error
+    - name: Attach to the release
+      if: github.ref_type == 'tag'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ github.ref_name }}
+        SETUP: ${{ steps.build.outputs.setup }}
+      run: |
+        gh release view $env:TAG 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+          # not "latest", which is RBP's
+          gh release create $env:TAG --title $env:TAG --generate-notes --latest=false
+        }
+        gh release upload $env:TAG $env:SETUP --clobber
+        if ($LASTEXITCODE -ne 0) { throw "The upload failed" }
