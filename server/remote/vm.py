@@ -215,6 +215,7 @@ def session_run(script, keep, name=None):
         script = send(current["session"]["project"], script, name)
     asked = checked("session/run", body={"script": script, "keep_changes": keep})
     run, number, position = asked["id"], asked["number"], None
+    tail, give_up = "", None
     while True:
         report = api("runs/" + run)
         request = report["session"]["requests"][number - 1]
@@ -224,8 +225,13 @@ def session_run(script, keep, name=None):
         chunk = api("runs/%s/files/0/console?from=%d" % (run, position))
         print(chunk["text"], end="", flush=True)
         position = chunk["next"]
-        if done and not chunk["text"]:
-            break
+        tail = (tail + chunk["text"])[-4000:]
+        if done:
+            # the console can arrive after the request is reported as done
+            give_up = give_up or time.time() + 20
+            ended = "== request %d %s" % (number, request["state"]) in tail
+            if not chunk["text"] and (ended or time.time() > give_up):
+                break
         time.sleep(1)
     print("%s; output folder %s" % (request["state"], request["output_folder"]))
     if request["state"] != "succeeded":
