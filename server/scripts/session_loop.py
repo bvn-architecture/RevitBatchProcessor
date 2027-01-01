@@ -25,10 +25,22 @@ import script_util
 from revit_script_util import Output
 
 POLL_SECONDS = 0.5
+# how often a file another process holds is tried before it is an error
+READ_TRIES = 20
 
 
 def Read(path):
-    return json_util.DeserializeToJObject(File.ReadAllText(path))
+    # a file that has just appeared can still be held by something else, a virus
+    # scanner for one: Windows then refuses the read for a moment
+    for attempt in range(1, READ_TRIES + 1):
+        try:
+            text = File.ReadAllText(path)
+        except IOError:
+            if attempt == READ_TRIES:
+                raise
+            time.sleep(POLL_SECONDS)
+        else:
+            return json_util.DeserializeToJObject(text)
 
 
 def WriteEvent(eventsPath, **values):
