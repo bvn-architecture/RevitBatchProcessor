@@ -7,6 +7,8 @@ on:
   
 jobs:
   build:
+    # releases of the task server are built by task_server_installer.yml and are not of RBP
+    if: ${{ !startsWith(github.event.release.tag_name, 'task-server-') }}
     runs-on: windows-latest
     permissions:
       contents: write

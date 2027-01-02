@@ -1,0 +1,3 @@
+# the committed build must not change with the machine which checked it out
+src-js/** text eol=lf
+web/** text eol=lf

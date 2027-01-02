@@ -1,0 +1,19 @@
+/* The only place colours are written. Text colours reach 4.5:1 on the page, light and dark. */
+:root {
+  color-scheme: light dark;
+  --line: color-mix(in srgb, currentColor 18%, transparent);
+  --line-strong: color-mix(in srgb, currentColor 35%, transparent);
+  --soft: color-mix(in srgb, currentColor 68%, transparent);
+  --button: color-mix(in srgb, currentColor 5%, transparent);
+  --button-hover: color-mix(in srgb, currentColor 12%, transparent);
+  --backdrop: rgb(0 0 0 / .45);
+  --accent: #1f5fbf;
+  --on-accent: #fff;
+  --good: light-dark(#1e6b42, #5fca8c);
+  --bad: light-dark(#b3261e, #ff8a80);
+  --busy: light-dark(#1f5fbf, #8ab4f8);
+  --runs-revit: #3b7dd8;
+  --runs-outside: #b36b00;
+  --runs-both: #8a5bc4;
+  --mono: ui-monospace, Consolas, monospace;
+}

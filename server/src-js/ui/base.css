@@ -1,0 +1,66 @@
+/* What both pages share. A page's own style.css holds only its layout and what the other page
+   does not have, scoped by the page's class. */
+body { font: 15px/1.5 system-ui, sans-serif; margin: 8px; }
+.page { max-width: 76rem; margin: 0 auto; padding: 1.5rem; }
+::placeholder { color: var(--soft); opacity: 1; }
+button.link { border: 0; background: none; padding: 0 .25rem; color: var(--busy); text-decoration: underline; }
+@media (pointer: coarse) {
+  button, select, input:not([type=checkbox]) { min-height: 2.75rem; min-width: 2.75rem; }
+  input[type=checkbox] { width: 1.35rem; height: 1.35rem; vertical-align: middle; }
+  summary { padding-block: .5rem; }
+}
+h1 { font-size: 1.3rem; }
+h2 { font-size: 1rem; }
+button, input, select, textarea { font: inherit; }
+a { color: var(--busy); }
+:focus-visible { outline: 2px solid var(--busy); outline-offset: 2px; }
+
+/* `:where` keeps these weak, so that a button drawn as something else stays so */
+button { padding: .25rem .75rem; border: 1px solid var(--line-strong); border-radius: 6px;
+         background: var(--button); color: inherit; cursor: pointer; }
+button:where(:hover:not(:disabled)) { background: var(--button-hover); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary:hover:not(:disabled) { filter: brightness(1.12); }
+button.danger { border-color: var(--bad); color: var(--bad); }
+
+.help-page main { max-width: 46rem; }
+.help-page dt { font-weight: 600; margin-top: .6rem; }
+.help-page dd { margin: 0; }
+.changes { color: var(--bad); border: 1px solid currentColor; border-radius: 4px; padding: 0 .35rem;
+           font-size: .8rem; white-space: nowrap; }
+.header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem 1.5rem;
+          border-bottom: 1px solid var(--line); padding-bottom: .5rem; margin-bottom: 1rem; }
+.header h1 { margin: 0; }
+.header .product { font-size: .85rem; }
+.header nav { display: flex; flex-wrap: wrap; gap: .25rem; }
+.header nav a { padding: .25rem .7rem; border-radius: 6px; color: inherit; text-decoration: none; }
+.header nav a:hover { background: var(--button); }
+.header nav a[aria-current] { background: var(--button-hover); font-weight: 600; }
+
+dialog { width: min(32rem, calc(100vw - 3rem)); border: 1px solid var(--line-strong); border-radius: 10px;
+         padding: 1.25rem; background: Canvas; color: CanvasText; }
+dialog::backdrop { background: var(--backdrop); }
+dialog h2 { margin: 0 0 .5rem; font-size: 1.1rem; }
+dialog p { white-space: pre-line; max-height: 50vh; overflow-y: auto; }
+dialog.checking { animation: late .3s steps(1, end) both; }
+@keyframes late { from { opacity: 0; } }
+dialog ol { padding-left: 1.4rem; max-height: 45vh; overflow-y: auto; }
+dialog li { margin-bottom: .3rem; }
+dialog ol.one { list-style: none; padding-left: 0; }
+dialog ul { margin: .25rem 0; padding-left: 1rem; font-size: .85rem; }
+dialog .warning { border-left: 3px solid var(--bad); padding-left: .6rem; font-weight: 600; }
+dialog label { display: flex; flex-direction: column; gap: .25rem; }
+dialog .answers { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; margin-top: 1.25rem; }
+summary { cursor: pointer; }
+.card { border: 1px solid var(--line); border-radius: 8px; }
+.row { display: flex; justify-content: space-between; gap: 1rem; }
+.bar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .75rem 0; }
+.soft { color: var(--soft); }
+.path { overflow-wrap: anywhere; }
+/* One row of a list: a line above, one in front which a page may colour, and apart from the next,
+   so that one row's colour does not run into another's. */
+.line { border-top: 1px solid var(--line); border-left: 3px solid transparent; margin-bottom: .6rem;
+        padding: .5rem .6rem; }
+.bad { color: var(--bad); }
+.good { color: var(--good); }

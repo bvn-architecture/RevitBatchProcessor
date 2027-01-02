@@ -1,0 +1,26 @@
+[package]
+name = "rbp-server"
+version = "0.1.0"
+edition = "2021"
+description = "Task server for Revit Batch Processor"
+license = "GPL-3.0-or-later"
+publish = false
+default-run = "rbp-run"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+futures-util = "0.3"
+getrandom = "0.4.4"
+num_cpus = "1"
+open = { version = "5", features = ["shellexecute-on-windows"] }
+process-wrap = { version = "11", features = ["tokio1"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }

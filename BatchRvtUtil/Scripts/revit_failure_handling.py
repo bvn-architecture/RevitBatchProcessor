@@ -32,19 +32,12 @@ from Autodesk.Revit.DB.Events import FailuresProcessingEventArgs
 
 import global_test_mode
 import exception_util
+import revit_element_id_util
 
 REVIT_WARNINGS_MESSAGE_HANDLER_PREFIX = "[ REVIT WARNINGS HANDLER ]"
 
 def ElementIdsToSemicolonDelimitedText(elementIds):
-    values = []
-    for elementId in elementIds:
-        # Revit 2024+ deprecated IntegerValue in favour of Value (a long).
-        # Use hasattr so the code remains backwards-compatible with older Revit.
-        if hasattr(elementId, "Value"):
-            values.append(str(elementId.Value))
-        else:
-            values.append(str(elementId.IntegerValue))
-    return "; ".join(values)
+    return str.Join("; ", [str(revit_element_id_util.get_element_id_as_int(elementId)) for elementId in elementIds])
 
 def ReportFailureWarning(failure, failureDefinition, output):
     failureSeverity = failure.GetSeverity()
