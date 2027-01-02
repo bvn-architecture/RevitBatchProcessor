@@ -195,7 +195,7 @@ script and press **Run**. Sending alone runs nothing.
   every run, so edits apply at once. `rbp` works; each run gets its own output folder.
 - A session takes one Revit place until it is ended or has been idle for 30 minutes. Other runs
   of its project wait; see [The queue](#the-queue).
-- A script which takes more than 10 minutes ends the session, as Revit has to be closed to
+- A script which takes more than 20 minutes ends the session, as Revit has to be closed to
   stop it.
 
 **Sent scripts** are kept in the data folder for their project, outside the library and git, and

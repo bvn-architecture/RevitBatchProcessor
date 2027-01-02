@@ -24,7 +24,7 @@ use crate::task::{FileSource, Live, OpenOptions, Worksets};
 /// The server's script which waits for requests; it lives beside the wrapper.
 const LOOP_SCRIPT: &str = "session_loop.py";
 const IDLE_MINUTES: u64 = 30;
-const REQUEST_SECONDS: u64 = 600;
+const REQUEST_SECONDS: u64 = 1200;
 /// Written in the run folder, so that a session's history outlasts the server.
 const HISTORY: &str = "session.json";
 
